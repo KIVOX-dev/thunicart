@@ -260,6 +260,7 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { bogo?: { exclud
   // Coupons: every rule again, inside this transaction, so what is redeemed below is exactly what was checked.
   const cpn = plan.couponCodes?.length ? await evaluateCoupons({ codes: plan.couponCodes, channel: 'POS', customerId: plan.customerId, lines: await couponLinesOf(plan.lines, session), manualDiscount: manualOf(plan), session }) : { applied: [], total: 0 };
   const couponDiscount = Math.min(cpn.total, Math.max(0, grossBase - plan.billDiscount));
+  { let left = couponDiscount; for (const a of cpn.applied) { a.discount = Math.min(a.discount, left); left -= a.discount; } } // the usage rows record what the bill really took off
 
   let redeem = 0;
   if (input.redeemPoints) {
