@@ -50,8 +50,15 @@ export function useOffers(panel: Panel, f: { q: string; state: string; page: num
 export const useOffer = (panel: Panel, id: string | null) => useQuery({ queryKey: [K, 'offer', panel, id], enabled: !!id, queryFn: () => api.get<Offer>(`/bogo/offers/${id}`, { panel }) });
 export const useDashboard = (panel: Panel, from: string, to: string) => useQuery({ queryKey: [K, 'dash', panel, from, to], queryFn: () => api.get<Dashboard>('/bogo/dashboard', { panel, from, to }) });
 export const useReport = (panel: Panel, kind: string, from: string, to: string) => useQuery({ queryKey: [K, 'report', panel, kind, from, to], queryFn: () => api.get<ReportData>(`/bogo/reports/${kind}`, { panel, from, to }) });
-export const useHistory = (panel: Panel, id: string | null) => useQuery({ queryKey: [K, 'history', panel, id], enabled: !!id, queryFn: () => api.get<{ audit: any[]; usage: any[]; movements: any[] }>(`/bogo/offers/${id}/history`, { panel }) });
-export const useAnalytics = (panel: Panel, id: string | null) => useQuery({ queryKey: [K, 'analytics', panel, id], enabled: !!id, queryFn: () => api.get<any>(`/bogo/offers/${id}/analytics`, { panel }) });
+export interface OfferHistory {
+  audit: { id: string; action: string; by: string | null; panel: string; at: string }[];
+  usage: { id: string; at: string; channel: string; invoiceNumber: string | null; orderNumber: string | null; freeQty: number; freeValue: number; status: string }[];
+}
+export interface OfferAnalytics {
+  totals: { applications: number; freeQty: number; sales: number; savings: number; promoCost: number; customers: number; remainingUsage: number | null; remainingStock: number | null };
+}
+export const useHistory = (panel: Panel, id: string | null) => useQuery({ queryKey: [K, 'history', panel, id], enabled: !!id, queryFn: () => api.get<OfferHistory>(`/bogo/offers/${id}/history`, { panel }) });
+export const useAnalytics = (panel: Panel, id: string | null) => useQuery({ queryKey: [K, 'analytics', panel, id], enabled: !!id, queryFn: () => api.get<OfferAnalytics>(`/bogo/offers/${id}/analytics`, { panel }) });
 export type PickSource = 'bogo' | 'stock';
 export const useLookups = (src: PickSource = 'bogo') => useQuery({ queryKey: [K, 'lookups', src], staleTime: 300000, queryFn: () => api.get<{ categories: { id: string; name: string }[]; brands: { id: string; name: string }[] }>(`/${src}/lookups`) });
 export const useProductSearch = (f: { q: string; categoryId: string; brandId: string }, src: PickSource = 'bogo') =>
