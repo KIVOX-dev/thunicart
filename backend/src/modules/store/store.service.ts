@@ -15,7 +15,6 @@ import { calcInvoice, taxableOf } from '../../lib/invoiceCalc';
 import { isGstEnabled } from '../../lib/gst';
 import { supplyFor } from '../../lib/purchaseTax';
 import { resolveGstRate } from '../../lib/gstRate';
-import { divRoundHalfUp } from '../../lib/money';
 import { slugify } from '../../lib/crud';
 import { applyBogo } from '../bogo/bogo.apply';
 import { evaluateCoupons } from '../coupons/coupon.engine';

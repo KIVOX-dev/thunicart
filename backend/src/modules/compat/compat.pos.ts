@@ -64,7 +64,7 @@ const itemOut = (d: any) => ({
   id: d.id, code: d.variants?.[0]?.itemCode ?? '', name: d.name, category: d.categoryName ?? '', brand: d.brandName ?? '', model: d.model ?? '', type: d.type ?? '', hsn: d.hsn ?? '', description: d.description ?? '',
   active: !!d.active, imageKeys: (d.images ?? []).map((i: any) => i.key ?? i), videoKey: d.video?.key ?? d.video ?? null, sizeChartKey: d.sizeChart?.key ?? d.sizeChart ?? null,
   variants: (d.variants ?? []).map((v: any) => ({
-    id: v.id, size: v.size ?? '', color: v.color ?? '', mrp: v.mrp ?? 0, selling: v.sellingPrice ?? 0, offer: v.offerPrice ?? null, cost: v.baseCost ?? 0, reorderLevel: v.reorderLevel ?? 0, bin: v.binLocation ?? '', barcode: v.barcode ?? '',
+    id: v.id, size: v.size ?? '', color: v.color ?? '', mrp: v.mrp ?? 0, selling: v.sellingPrice ?? 0, offer: v.offerPrice ?? null, effective: v.effectivePrice ?? null, cost: v.baseCost ?? 0, reorderLevel: v.reorderLevel ?? 0, bin: v.binLocation ?? '', barcode: v.barcode ?? '',
     stock: Object.fromEntries((v.stockByStore ?? []).map((s: any) => [s.storeId, s.onHand])),
   })),
   stockStatus: (({ 'In Stock': 'In Stock', 'Low Stock': 'Low Stock', 'Out of Stock': 'Out of Stock' }) as Record<string, string>)[d.stockStatus] ?? ((d.onHand ?? 0) > 0 ? 'In Stock' : 'Out of Stock'),

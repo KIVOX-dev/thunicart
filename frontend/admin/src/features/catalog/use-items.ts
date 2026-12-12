@@ -14,7 +14,7 @@ export const EMPTY_FILTERS: ItemFilters = { q: '', category: '', brand: '', stoc
 const KEY = ['items'] as const;
 
 /* The API's item has its own field names and no per store stock on its sizes. buildItem makes the item the screens use. loadItem also asks the stock endpoint once per store. */
-interface ApiVariant { id: string; itemCode: string; barcode: string; size: string | null; color: string | null; mrp: number; sellingPrice: number; offerPrice: number | null; baseCost: number; reorderLevel: number; binLocation: string | null; batchRef?: string | null; onHand: number; stockStatus: 'In Stock' | 'Low Stock' | 'Out of Stock' }
+interface ApiVariant { id: string; itemCode: string; barcode: string; size: string | null; color: string | null; mrp: number; sellingPrice: number; offerPrice: number | null; effectivePrice?: number; baseCost: number; reorderLevel: number; binLocation: string | null; batchRef?: string | null; onHand: number; stockStatus: 'In Stock' | 'Low Stock' | 'Out of Stock' }
 interface ApiItem { id: string; name: string; categoryName: string | null; brandName: string | null; model: string | null; type: string | null; hsn: string | null; description: string | null; active: boolean; images: string[]; video: string | null; sizeChart: string | null; variants?: ApiVariant[] }
 function buildItem(it: ApiItem, vs: ApiVariant[], stockOf: (variantId: string) => Record<string, number>): Item {
   const code = vs[0]?.itemCode ?? '';
@@ -22,7 +22,7 @@ function buildItem(it: ApiItem, vs: ApiVariant[], stockOf: (variantId: string) =
   return itemDto.parse({
     id: it.id, code, name: it.name, category: it.categoryName ?? '', brand: it.brandName ?? '', model: it.model ?? '', type: it.type ?? '', hsn: it.hsn ?? '', description: it.description ?? '', active: it.active,
     imageKeys: it.images, videoKey: it.video, sizeChartKey: it.sizeChart,
-    variants: vs.map((v) => ({ id: v.id, size: v.size ?? '', color: v.color ?? '', mrp: v.mrp, selling: v.sellingPrice, offer: v.offerPrice, cost: v.baseCost, reorderLevel: v.reorderLevel, bin: v.binLocation ?? '', barcode: v.barcode, batch: v.batchRef ?? '', stock: stockOf(v.id) })),
+    variants: vs.map((v) => ({ id: v.id, size: v.size ?? '', color: v.color ?? '', mrp: v.mrp, selling: v.sellingPrice, offer: v.offerPrice, effective: v.effectivePrice ?? null, cost: v.baseCost, reorderLevel: v.reorderLevel, bin: v.binLocation ?? '', barcode: v.barcode, batch: v.batchRef ?? '', stock: stockOf(v.id) })),
     stockStatus: vs.some((v) => v.stockStatus === 'In Stock') ? 'In Stock' : vs.some((v) => v.stockStatus === 'Low Stock') ? 'Low Stock' : 'Out of Stock',
     totalStock: total, importBatchId: null, issues: [],
   });
@@ -149,6 +149,6 @@ export function useItemFilters() {
 
 /** Price text for a list row. Display only: the lowest and highest selling price across sizes. */
 export function priceSpan(item: Item): { low: number; high: number } {
-  const p = item.variants.map((v) => v.offer ?? v.selling).filter(Boolean);
+  const p = item.variants.map((v) => v.effective ?? v.offer ?? (v.selling || v.mrp)).filter(Boolean);
   return { low: p.length ? Math.min(...p) : 0, high: p.length ? Math.max(...p) : 0 };
 }

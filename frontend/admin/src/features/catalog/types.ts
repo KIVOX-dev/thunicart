@@ -14,6 +14,8 @@ export const variantDto = z.object({
   mrp: z.number().int(),
   selling: z.number().int(),
   offer: z.number().int().nullable(),
+  /** Read only. The price a customer pays now (temporary, else permanent, else MRP), worked out by the API. */
+  effective: z.number().int().nullable().optional(),
   cost: z.number().int(),
   reorderLevel: z.number().int(),
   bin: z.string(),

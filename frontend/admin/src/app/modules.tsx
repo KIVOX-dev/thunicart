@@ -1,6 +1,6 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import {
-  Gift, TicketPercent, Activity, ArrowLeftRight, LayoutDashboard, BarChart3, Boxes, Building2, ClipboardCheck, Hash, Home, Percent, FileSpreadsheet, ListChecks, Barcode, Landmark, ScanLine, Settings, ShoppingBag, Store, Tag, Truck, Undo2, UserCog, Users, Wallet,
+  Gift, TicketPercent, Activity, BadgeIndianRupee, ArrowLeftRight, LayoutDashboard, BarChart3, Boxes, Building2, ClipboardCheck, Hash, Home, Percent, FileSpreadsheet, ListChecks, Barcode, Landmark, ScanLine, Settings, ShoppingBag, Store, Tag, Truck, Undo2, UserCog, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -59,6 +59,7 @@ export const MODULES_REGISTRY: AppModule[] = [
   { key: 'number-series', path: '/settings/number-series', label: 'Number series', group: 'Settings', icon: Hash, perm: 'settings.view', desktop: view('desktop', 'settings', 'NumberSeriesDesktop'), mobile: view('mobile', 'settings', 'NumberSeriesMobile') },
   { key: 'activity', path: '/settings/activity', label: 'Activity log and tracking', group: 'Settings', icon: Activity, perm: 'settings.view', desktop: view('desktop', 'activity', 'ActivityDesktop'), mobile: view('mobile', 'activity', 'ActivityMobile') },
   { key: 'bogo', path: '/bogo', label: 'BOGO Offers', group: 'Online store', icon: Gift, perm: 'bogo.view', desktop: view('desktop', 'bogo', 'BogoDesktop'), mobile: view('mobile', 'bogo', 'BogoMobile') },
+  { key: 'pricing', path: '/pricing', label: 'Selling price schedules', group: 'Catalogue', icon: BadgeIndianRupee, perm: 'pricing.view', desktop: view('desktop', 'pricing', 'PricingDesktop'), mobile: view('mobile', 'pricing', 'PricingMobile') },
   { key: 'coupons', path: '/coupons', label: 'Coupon codes', group: 'Online store', icon: TicketPercent, perm: 'coupons.view', desktop: view('desktop', 'coupons', 'CouponsDesktop'), mobile: view('mobile', 'coupons', 'CouponsMobile') },
   { key: 'profile', path: '/profile', label: 'My profile', group: 'Account', icon: Settings, desktop: view('desktop', 'profile', 'ProfileDesktop'), mobile: view('mobile', 'profile', 'ProfileMobile') },
 ];
@@ -87,6 +88,7 @@ export const MENU: MenuEntry[] = [
   { key: 'store', label: 'Online store', path: '/store', icon: Store, perm: ['orders.view', 'cms.view'], match: ['/store'] },
   { key: 'accounts', label: 'Accounts (cashflow)', path: '/accounts', icon: Wallet, perm: 'accounts.view', match: ['/accounts'] },
   { key: 'bogo', label: 'BOGO Offers', path: '/bogo', icon: Gift, perm: 'bogo.view', match: ['/bogo'] },
+  { key: 'pricing', label: 'Selling price schedules', path: '/pricing', icon: BadgeIndianRupee, perm: 'pricing.view', match: ['/pricing'] },
   { key: 'coupons', label: 'Coupon codes', path: '/coupons', icon: TicketPercent, perm: 'coupons.view', match: ['/coupons'] },
   { key: 'business-profile', label: 'Business profile', path: '/settings/business-profile', icon: Building2, perm: 'settings.view', match: ['/settings/business-profile', '/settings/hsn'] },
   { key: 'users', label: 'Users', path: '/settings/users', icon: UserCog, perm: 'users.view', match: ['/settings/users'] },

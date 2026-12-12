@@ -13,7 +13,7 @@ import { checkCombination, checkCoupon, computeDiscount, customerLimitOf, toRule
  * Nothing here trusts a discount amount sent by a client: callers pass codes and goods, the engine decides the money.
  */
 export type Channel = CouponChannel;
-export interface CouponLine extends RuleLine {}
+export type CouponLine = RuleLine;
 export interface AppliedCoupon { couponId: string; code: string; name: string; kind: 'general' | 'individual'; type: string; allowCombination: boolean; discount: number; base: number; message: string }
 export interface CouponEvalInput {
   codes: string[]; channel: Channel; customerId?: string | null; lines: CouponLine[];
@@ -21,7 +21,6 @@ export interface CouponEvalInput {
   manualDiscount?: number; session?: ClientSession | null; now?: Date;
 }
 
-const s = (v: any) => (v === null || v === undefined ? '' : String(v));
 const oid = (v: string) => new mongoose.Types.ObjectId(v);
 const fault = (f: CouponFault, code?: string) => new AppError(f.status ?? 422, f.code, f.message, [{ path: 'coupon', message: code ?? f.code }]);
 export const normalizeCode = (c: string) => c.trim().toUpperCase();

@@ -19,17 +19,21 @@ export function StockCard({ item, variantId, flash }: { item: Item; variantId?: 
         <Badge tone={statusTone(item.stockStatus)}>{item.stockStatus}</Badge>
       </div>
       <ul className="mt-3 divide-y divide-line">
-        {item.variants.map((v) => (
+        {item.variants.map((v) => {
+          // The price billed now, from the API (temporary, else permanent, else MRP); older data without it falls back the same way.
+          const price = v.effective ?? v.offer ?? (v.selling || v.mrp);
+          return (
           <li key={v.id} className={`py-2 text-sm ${v.id === variantId ? 'font-semibold' : ''}`}>
             <div className="flex items-center justify-between">
               <span>Size {v.size}{v.color && ` · ${v.color}`}</span>
-              <span>{v.mrp ? formatPaise(v.offer ?? v.selling) : 'No price'}{v.mrp && v.mrp !== (v.offer ?? v.selling) ? <span className="ml-2 text-xs font-normal text-muted line-through">{formatPaise(v.mrp)}</span> : null}</span>
+              <span>{v.mrp ? formatPaise(price) : 'No price'}{v.mrp && v.mrp !== price ? <span className="ml-2 text-xs font-normal text-muted line-through">{formatPaise(v.mrp)}</span> : null}</span>
             </div>
             <p className="mt-1 text-xs font-normal text-muted">
               {stores.map((s) => `${s.name}: ${v.stock[s.id] ?? 0}`).join('  |  ') || 'Stock by store loading'}{v.bin && `  |  Bin ${v.bin}`}
             </p>
           </li>
-        ))}
+          );
+        })}
       </ul>
     </section>
   );
