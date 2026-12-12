@@ -6,6 +6,7 @@ import { posterSvg } from './compat.poster';
 import { registerOrderCompat } from './compat.orders';
 import { Item, Variant } from '../../models';
 import { priceCart, storeSettings } from '../store/store.service';
+import { authenticateCustomer } from '../../middleware/customerAuth';
 
 /**
  * Catalogue adapters for the storefront (it calls /catalog/* and /cms/*; the API serves /store/*). Mounted under /shop/api/v1.
@@ -164,8 +165,10 @@ export function registerStoreCompat(app: FastifyInstance) {
     const lines = (body.lines ?? []).filter((l) => /^[a-f\d]{24}$/i.test(l.variantId ?? '') && Number(l.qty) > 0).map((l) => ({ variantId: String(l.variantId), qty: Math.min(20, Math.floor(Number(l.qty))) }));
     if (!lines.length) return reply.send({ lines: [], subtotal: 0, discount: 0, shipping: 0, tax: null, walletUsed: 0, total: 0, coupon: null, couponError: null, unavailable: [], pieces: 0 });
     let priced: any; let couponError: string | null = null;
-    try { priced = await priceCart(lines, body.coupon || null, undefined, 'intra', { choices: body.bogoChoices ?? {} }); }
-    catch (e: any) { if (String(e?.code ?? '').startsWith('COUPON')) { couponError = e.message; priced = await priceCart(lines, null, undefined, 'intra', { choices: body.bogoChoices ?? {} }); } else throw e; }
+    // A logged-in shopper is priced as that customer, so personal coupons and per-customer limits are checked for them.
+    const shopperId = (await authenticateCustomer(req, false))?.id;
+    try { priced = await priceCart(lines, body.coupon || null, shopperId, 'intra', { choices: body.bogoChoices ?? {} }); }
+    catch (e: any) { if (String(e?.code ?? '').startsWith('COUPON')) { couponError = e.message; priced = await priceCart(lines, null, shopperId, 'intra', { choices: body.bogoChoices ?? {} }); } else throw e; }
     const variants: any[] = await Variant.find({ _id: { $in: lines.map((l) => l.variantId) } }).select('itemId').lean();
     const items: any[] = await Item.find({ _id: { $in: variants.map((v) => v.itemId) } }).select('slug').lean();
     const itemOf = new Map(variants.map((v) => [String(v._id), items.find((i) => String(i._id) === String(v.itemId))]));
