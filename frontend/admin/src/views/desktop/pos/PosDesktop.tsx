@@ -13,6 +13,7 @@ import { InvoiceViewer } from '../../../components/pos/InvoiceViewer';
 import { BillDiscount, PosTotals } from '../../../components/pos/PosTotals';
 import { TenderPanel } from '../../../components/pos/TenderPanel';
 import { BogoNotice, FreeLineRows } from '../../../components/pos/BogoBill';
+import { CouponBox } from '../../../components/pos/CouponBox';
 import { useCan } from '../../../features/auth/permissions';
 import { usePrint } from '../../../features/pos/use-print';
 import { usePosScreen } from '../../../features/pos/use-pos-screen';
@@ -100,6 +101,7 @@ export function PosDesktop() {
         </div>
         {!cart.cart.customer && <MobileCapture onPick={(c) => cart.setCustomer(c)} onWalkIn={cart.setWalkIn} />}
         <BogoNotice cart={cart} />
+        <CouponBox cart={cart} />
         <PosTotals cart={cart} />
         <BillDiscount cart={cart} />
         {pv?.approvalNeeded && <Badge tone="warning">Discount above your limit. A manager must approve.</Badge>}

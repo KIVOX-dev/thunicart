@@ -93,7 +93,8 @@ export function InvoicePaper({ inv, size }: { inv: Invoice; size: PrintSizeKey }
       <div style={{ borderTop: '1px solid #000', margin: '6px 0' }} />
       <div style={rowS}><span>Items / pieces</span><span>{inv.lines.length} / {t.pieces}</span></div>
       <div style={rowS}><span>Gross</span><span>{formatPaise(t.gross)}</span></div>
-      {t.discount > 0 && <div style={rowS}><span>Discount</span><span>-{formatPaise(t.discount)}</span></div>}
+      {inv.coupons?.map((c) => <div key={c.code} style={rowS} data-testid="invoice-coupon"><span>Coupon {c.code}</span><span>-{formatPaise(c.discount)}</span></div>)}
+      {t.discount > 0 && <div style={rowS}><span>{inv.coupons?.length ? 'Total discount' : 'Discount'}</span><span>-{formatPaise(t.discount)}</span></div>}
       {gst && <div style={rowS}><span>Taxable value</span><span>{formatPaise(t.taxable)}</span></div>}
       {gst && t.cgst > 0 && (<><div style={rowS}><span>CGST</span><span>{formatPaise(t.cgst)}</span></div><div style={rowS}><span>SGST</span><span>{formatPaise(t.sgst)}</span></div></>)}
       {gst && t.igst > 0 && <div style={rowS}><span>IGST</span><span>{formatPaise(t.igst)}</span></div>}

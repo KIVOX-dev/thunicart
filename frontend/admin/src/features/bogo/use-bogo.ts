@@ -59,10 +59,10 @@ export interface OfferAnalytics {
 }
 export const useHistory = (panel: Panel, id: string | null) => useQuery({ queryKey: [K, 'history', panel, id], enabled: !!id, queryFn: () => api.get<OfferHistory>(`/bogo/offers/${id}/history`, { panel }) });
 export const useAnalytics = (panel: Panel, id: string | null) => useQuery({ queryKey: [K, 'analytics', panel, id], enabled: !!id, queryFn: () => api.get<OfferAnalytics>(`/bogo/offers/${id}/analytics`, { panel }) });
-export type PickSource = 'bogo' | 'stock';
+export type PickSource = 'bogo' | 'stock' | 'coupons';
 export const useLookups = (src: PickSource = 'bogo') => useQuery({ queryKey: [K, 'lookups', src], staleTime: 300000, queryFn: () => api.get<{ categories: { id: string; name: string }[]; brands: { id: string; name: string }[] }>(`/${src}/lookups`) });
 export const useProductSearch = (f: { q: string; categoryId: string; brandId: string }, src: PickSource = 'bogo') =>
-  useQuery({ queryKey: [K, 'products', src, f], placeholderData: keepPreviousData, queryFn: () => api.get<{ items: PickedProduct[] }>(src === 'stock' ? '/stock/product-search' : '/bogo/products', { q: f.q, categoryId: f.categoryId, brandId: f.brandId, limit: 30 }) });
+  useQuery({ queryKey: [K, 'products', src, f], placeholderData: keepPreviousData, queryFn: () => api.get<{ items: PickedProduct[] }>(src === 'stock' ? '/stock/product-search' : `/${src}/products`, { q: f.q, categoryId: f.categoryId, brandId: f.brandId, limit: 30 }) });
 
 export function useOfferActions(panel: Panel) {
   const qc = useQueryClient(); const done = () => qc.invalidateQueries({ queryKey: [K] });

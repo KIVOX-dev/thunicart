@@ -42,7 +42,7 @@ export const itemRoutes = [
   defineRoute({
     method: 'PUT', path: '/items/:id/sale-today', summary: 'Set a sale price that lasts until midnight (India), or end it with price null', tags: ['Items'], permission: 'items.edit',
     params: idParam, body: saleTodayBody, response: okResponse, errors: [400, 404],
-    handler: async ({ params, body, audit }) => svc.setSaleToday(params.id, body.price, audit),
+    handler: async ({ user, params, body, audit }) => svc.setSaleToday(params.id, body.price, audit, { id: user.id, name: user.name }),
   }),
   defineRoute({
     method: 'DELETE', path: '/items/:id', summary: 'Delete an item that has no stock history', tags: ['Items'], permission: 'items.delete',
@@ -62,7 +62,7 @@ export const itemRoutes = [
   defineRoute({
     method: 'PUT', path: '/items/:id/variants/:variantId', summary: 'Edit a variant. MRP >= selling >= offer.', tags: ['Items'], permission: 'items.edit',
     params: variantParam, body: variantUpdateBody, response: variantDto, errors: [400, 404, 409],
-    handler: async ({ params, body, audit }) => svc.updateVariant(params.id, params.variantId, body, audit),
+    handler: async ({ user, params, body, audit }) => svc.updateVariant(params.id, params.variantId, body, audit, { id: user.id, name: user.name }),
   }),
   defineRoute({
     method: 'DELETE', path: '/items/:id/variants/:variantId', summary: 'Delete a variant with no stock history (otherwise deactivate it)', tags: ['Items'], permission: 'items.delete',

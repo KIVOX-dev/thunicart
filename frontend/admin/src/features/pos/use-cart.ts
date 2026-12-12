@@ -25,6 +25,8 @@ export interface CartState {
   walkIn?: { name: string; mobile: string };
   /** BOGO offers an approver took off this bill, and free products picked where an offer lets the buyer choose. */
   bogoExcluded?: string[]; bogoChoices?: Record<string, string>;
+  /** Coupon codes the cashier applied. The server checks them and works out the discount on every preview and at finalize. */
+  coupons?: string[];
 }
 export const EMPTY_CART: CartState = { lines: [], billDiscType: 'amount', billDiscValue: '', customer: null, payments: [], approverToken: null, heldId: null };
 const STORE_KEY = 'tk.pos.cart';
@@ -50,6 +52,7 @@ export function apiBill(c: CartState, storeId: string) {
     lines: c.lines.map((l) => ({ variantId: l.variantId, qty: l.qty, ...(l.sizes?.length ? { size: l.size } : {}), ...(l.color ? { color: l.color } : {}), ...(l.discValue ? { discount: discIn(l.discType, l.discValue) } : {}) })),
     ...(c.billDiscValue ? { billDiscount: discIn(c.billDiscType, c.billDiscValue) } : {}),
     ...(c.customer ? { customerId: c.customer.id } : walk ? { customer: walk } : {}),
+    ...(c.coupons?.length ? { coupons: c.coupons } : {}),
     ...(c.bogoExcluded?.length || Object.keys(c.bogoChoices ?? {}).length ? { bogo: { ...(c.bogoExcluded?.length ? { excluded: c.bogoExcluded } : {}), ...(Object.keys(c.bogoChoices ?? {}).length ? { choices: c.bogoChoices } : {}) } } : {}),
   };
 }
@@ -70,6 +73,7 @@ function toPreview(r: any, c: CartState): Preview {
       isFree: !!l.isFree, offer: l.bogoOfferName ?? '', freeValue: l.freeValue ?? 0, offerId: l.bogoOfferId ? String(l.bogoOfferId) : undefined,
     })),
     bogo: r.bogo ?? null,
+    coupons: r.coupons ?? null,
     totals: { gross: t.gross ?? 0, discount: t.discount ?? 0, taxable: t.taxable ?? 0, cgst: t.cgst ?? 0, sgst: t.sgst ?? 0, igst: t.igst ?? 0, tax: r.gstMode === 'on' ? (t.tax ?? 0) : null, roundOff: t.roundOff ?? 0, grandTotal: grand, pieces: (r.lines ?? []).reduce((a: number, l: any) => a + l.qty, 0) },
     interState: r.supply === 'inter',
     approvalNeeded: null,
@@ -93,7 +97,7 @@ export function toInvoice(b: any): Invoice {
     totals: { gross: t.gross ?? 0, discount: t.discount ?? 0, taxable: t.taxable ?? 0, cgst: t.cgst ?? 0, sgst: t.sgst ?? 0, igst: t.igst ?? 0, tax: b.gstMode === 'on' ? (t.tax ?? 0) : null, roundOff: b.roundOff ?? 0, grandTotal: b.grandTotal ?? 0, pieces: lines.reduce((a, l) => a + l.qty, 0) },
     payments: tenders.map((x) => ({ mode: x.mode, amount: x.amount, reference: x.reference ?? '' })), changeDue: Math.max(0, paid - (b.grandTotal ?? 0)), balanceDue: Math.max(0, (b.creditDue ?? 0) - (b.duePaid ?? 0)), dueDate: b.dueDate ?? null, cashier: sn.cashier ?? '',
     shop: { name: biz.brandName || biz.legalName || '', legalName: biz.legalName ?? '', address: biz.addressLines ?? [], city: biz.city ?? '', pincode: biz.pincode ?? '', phone: biz.phone ?? '', gstin: biz.gstin ?? '' },
-    terms: biz.termsText ?? '', footer: biz.invoiceFooter ?? '', bogo: sn.bogo ? { applied: sn.bogo.applied, savings: sn.bogo.savings } : null, returned: lines.map((_, i) => b.lines?.[i]?.returnedQty ?? 0),
+    terms: biz.termsText ?? '', footer: biz.invoiceFooter ?? '', bogo: sn.bogo ? { applied: sn.bogo.applied, savings: sn.bogo.savings } : null, coupons: (sn.coupons ?? []).map((c: any) => ({ code: c.code, name: c.name ?? c.code, discount: c.discount ?? 0 })), returned: lines.map((_, i) => b.lines?.[i]?.returnedQty ?? 0),
   });
 }
 
@@ -147,7 +151,7 @@ export function useCart(storageKey: string = STORE_KEY) {
       if (finalizeKey.current?.hash !== hash) finalizeKey.current = { hash, key: newIdempotencyKey() };
       const fk = finalizeKey.current;
       fk.draftId ??= (await api.post<{ id: string }>('/pos/bills', bill)).id;
-      return toInvoice(await api.post(`/pos/bills/${fk.draftId}/finalize`, { tenders, ...(cart.payLater && cart.customer ? { allowDue: true } : {}), ...(bill.bogo ? { bogo: bill.bogo } : {}) }, { idempotencyKey: fk.key }));
+      return toInvoice(await api.post(`/pos/bills/${fk.draftId}/finalize`, { tenders, ...(cart.payLater && cart.customer ? { allowDue: true } : {}), ...(bill.bogo ? { bogo: bill.bogo } : {}), ...(bill.coupons ? { coupons: bill.coupons } : {}) }, { idempotencyKey: fk.key }));
     },
     onSuccess: () => {
       // A resumed bill was just billed as a new one: drop the held copy.
@@ -167,6 +171,9 @@ export function useCart(storageKey: string = STORE_KEY) {
     setColor: (variantId: string, color: string) => patch((c) => ({ ...c, lines: c.lines.map((l) => (l.variantId === variantId ? { ...l, color } : l)) })),
     excludeOffer: (offerId: string) => patch((c) => ({ ...c, bogoExcluded: [...new Set([...(c.bogoExcluded ?? []), offerId])] })),
     restoreOffers: () => patch((c) => ({ ...c, bogoExcluded: [] })),
+    /** Coupons: the code is kept as typed (upper case); whether it applies is decided by the server on the next preview. */
+    applyCoupon: (code: string) => patch((c) => { const k = code.trim().toUpperCase(); return !k || (c.coupons ?? []).includes(k) ? c : { ...c, coupons: [...(c.coupons ?? []), k].slice(0, 3) }; }),
+    removeCoupon: (code: string) => patch((c) => ({ ...c, coupons: (c.coupons ?? []).filter((x) => x !== code) })),
     chooseFree: (offerId: string, variantId: string) => patch((c) => ({ ...c, bogoChoices: { ...(c.bogoChoices ?? {}), [offerId]: variantId } })),
     setWalkIn: (walkIn: { name: string; mobile: string }) => patch((c) => ({ ...c, walkIn })),
     setCustomer: (customer: Customer | null) => patch((c) => ({ ...c, customer, ...(customer ? {} : { payLater: false }) })),

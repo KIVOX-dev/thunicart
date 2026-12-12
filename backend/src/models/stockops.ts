@@ -13,6 +13,8 @@ export const AppSettings = defineModel('AppSettings', 'app_settings', {
   returnDiscountedItems: { type: Boolean, default: false },
   defectReportHours: { type: Number, default: 48 },
   loyalty: { type: Object, default: { enabled: true, pointsPer100: 1, pointValuePaise: 100, minRedeem: 1, expiryDays: 0 } },
+  /** Selling price schedules: daily reset time (HH:mm), business time zone, and whether overlapping temporary prices may run by priority. */
+  pricing: { type: Object, default: { dailyResetTime: '23:59', timezone: 'Asia/Kolkata', allowOverlapByPriority: false } },
 }, [[{ singleKey: 1 }, { unique: true }]], { minimize: false });
 
 export const StockAudit = defineModel('StockAudit', 'stock_audits', {

@@ -5,6 +5,7 @@ import { email as mailer, brandedMail } from '../adapters/email';
 import { cleanupExports } from '../modules/reports/exports.service';
 import { releaseExpiredHolds } from '../modules/store/orders.service';
 import { reorderAlerts } from '../modules/stock/stock.service';
+import { processPriceSchedules } from '../modules/pricing/pricing.scheduler';
 
 async function adminEmails(): Promise<string[]> {
   const role: any = await Role.findOne({ isAdmin: true }).lean();
@@ -52,6 +53,7 @@ export const JOBS: Record<string, () => Promise<unknown>> = {
   stockBalanceCheck, reconciliation, reorderDigest, failedJobsSummary,
   exportCleanup: async () => ({ removed: await cleanupExports() }),
   releaseHolds: async () => ({ released: await releaseExpiredHolds() }),
+  priceSchedules: async () => processPriceSchedules(),
   activityLogTrim: async () => ({ removed: (await ActivityLog.deleteMany({ at: { $lt: new Date(Date.now() - 400 * 86400000) } })).deletedCount }),
 };
 

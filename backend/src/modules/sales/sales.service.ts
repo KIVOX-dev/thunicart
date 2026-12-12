@@ -188,8 +188,10 @@ export async function saveBill(user: AuthUser, input: any, audit: Audit, existin
   // A draft keeps the codes; the coupons that pass now are shown in its totals, and every rule is checked again at finalize.
   const cp = plan.couponCodes?.length ? await previewCoupons({ codes: plan.couponCodes, channel: 'POS', customerId: plan.customerId, lines: await couponLinesOf(plan.lines), manualDiscount: manualOf(plan) }) : null;
   const { calc, supply } = await previewTotals(plan, undefined, cp?.total ?? 0);
+  // The saved lines carry only the cashier's own discounts (finalize reads them back as such); the coupon shows in the totals.
+  const { calc: own } = cp?.total ? await previewTotals(plan) : { calc };
   const fields = { couponCodes: plan.couponCodes ?? [], channel: plan.channel, storeId: plan.storeId, customerId: plan.customerId, customer: plan.customer, placeOfSupply: plan.customer.stateCode || biz.stateCode, supply: gstOn ? supply : null, gstMode: gstOn ? 'on' : 'off',
-    lines: linesDoc(plan, calc), billDiscountInput: plan.billDiscountInput, groups: calc.groups, totals: calc.totals, roundOff: calc.totals.roundOff, grandTotal: calc.totals.grandTotal, notes: plan.notes, dueDate: plan.dueDate, status: input.hold ? 'hold' : 'draft' };
+    lines: linesDoc(plan, own), billDiscountInput: plan.billDiscountInput, groups: calc.groups, totals: calc.totals, roundOff: calc.totals.roundOff, grandTotal: calc.totals.grandTotal, notes: plan.notes, dueDate: plan.dueDate, status: input.hold ? 'hold' : 'draft' };
   let doc: any;
   if (existingId) {
     doc = await SalesBill.findOneAndUpdate({ _id: existingId, status: { $in: ['draft', 'hold'] }, version }, { $set: fields, $inc: { version: 1 } }, { new: true }).lean();

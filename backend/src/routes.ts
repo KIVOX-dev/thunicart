@@ -21,6 +21,7 @@ import { adminRoutes } from './modules/admin/admin.routes';
 import { bogoRoutes } from './modules/bogo/bogo.routes';
 import { costingRoutes } from './modules/costing/costing.routes';
 import { duesRoutes } from './modules/dues/dues.routes';
+import { pricingRoutes } from './modules/pricing/pricing.routes';
 import { couponRoutes } from './modules/coupons/coupon.routes';
 
 /** Every route in the API. Later phases append their module routes here. */
@@ -47,5 +48,6 @@ export const allRoutes = [
   ...bogoRoutes,
   ...costingRoutes,
   ...duesRoutes,
+  ...pricingRoutes,
   ...couponRoutes,
 ];

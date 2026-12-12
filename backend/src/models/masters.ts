@@ -84,6 +84,8 @@ export const Variant = defineModel('Variant', 'variants', {
   /** A one day sale price. It counts only until saleUntil, then the normal prices apply again by themselves. */
   salePrice: { ...paise, default: null },
   saleUntil: { type: Date, default: null },
+  /** Temporary selling prices that are scheduled or running (copies of price_schedules rows). effectivePrice applies them by the clock. */
+  priceWindows: [{ scheduleId: { ...oid('PriceSchedule') }, price: { ...paise }, startAt: Date, endAt: Date, priority: { type: Number, default: 0 }, seq: { type: Number, default: 0 }, _id: false }],
   baseCost: { ...paise }, // weighted average
   reorderLevel: { type: Number, default: 0 },
   binLocation: String,
@@ -100,6 +102,7 @@ export const Variant = defineModel('Variant', 'variants', {
   [{ sku: 1 }, { unique: true }],
   [{ barcode: 1 }, { unique: true }],
   [{ itemId: 1 }],
+  [{ 'priceWindows.endAt': 1 }],
 ]);
 
 /** Append only. A wrong entry is fixed with a reversing entry. */

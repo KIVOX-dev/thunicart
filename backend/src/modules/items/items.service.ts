@@ -13,6 +13,7 @@ import { getGstStatus } from '../../lib/gst';
 import { resolveGstRate } from '../../lib/gstRate';
 import { registerUsageCheck } from '../../lib/usage';
 import type { AuditEntry } from '../../middleware/audit';
+import { recordMasterChange } from '../pricing/pricing.service';
 
 type Audit = (e: AuditEntry) => void;
 const oid = (id: string) => new mongoose.Types.ObjectId(id);
@@ -68,7 +69,8 @@ export function assertPrices(mrp: number, selling: number, offer: number | null 
   const fields: { path: string; message: string }[] = [];
   if (!(mrp > 0)) fields.push({ path: 'mrp', message: 'MRP is required' });
   if (selling > mrp) fields.push({ path: 'sellingPrice', message: 'Selling price cannot be above the MRP' });
-  if (offer != null && offer > selling) fields.push({ path: 'offerPrice', message: 'Offer price cannot be above the selling price' });
+  // An empty selling price (0) means "not set": the product sells at MRP, so an offer price is checked against MRP.
+  if (offer != null && offer > (selling > 0 ? selling : mrp)) fields.push({ path: 'offerPrice', message: 'Offer price cannot be above the selling price' });
   if (fields.length) throw badRequest('Prices are not valid: MRP >= selling price >= offer price', fields);
 }
 
@@ -119,7 +121,7 @@ export async function listItems(q: ListQuery & { section?: string; active?: stri
   if (q.showOnWebsite) f.showOnWebsite = q.showOnWebsite === 'true';
   const res = await paginate(Item, f, q, parseSort(q.sort, ['name', 'createdAt', 'hsn'], { name: 1 }), (i) => i);
   const ids = res.items.map((i: any) => i._id);
-  const variants: any[] = await Variant.find({ itemId: { $in: ids } }, { itemId: 1, active: 1, mrp: 1, sellingPrice: 1, offerPrice: 1, salePrice: 1, saleUntil: 1 }).lean();
+  const variants: any[] = await Variant.find({ itemId: { $in: ids } }, { itemId: 1, active: 1, mrp: 1, sellingPrice: 1, offerPrice: 1, salePrice: 1, saleUntil: 1, priceWindows: 1 }).lean();
   const stock = await stockTotals(variants.map((v) => String(v._id)));
   const per = new Map<string, { variantCount: number; onHand: number }>();
   for (const v of variants) {
@@ -140,13 +142,15 @@ function priceSummary(vs: any[]) {
 export const endOfTodayIst = (now: number = Date.now()) => new Date(`${new Date(now + 5.5 * 3600_000).toISOString().slice(0, 10)}T23:59:59.999+05:30`);
 
 /** Set (or, with null, end) today's sale price on an item. It applies to every active size whose normal price is higher. */
-export async function setSaleToday(itemId: string, price: number | null, audit: Audit) {
+export async function setSaleToday(itemId: string, price: number | null, audit: Audit, actor: { id: string; name: string } | null = null) {
   if (!(await Item.exists({ _id: itemId }))) throw notFound('Item');
   const variants: any[] = await Variant.find({ itemId, active: true }).lean();
   const lower = price == null ? [] : variants.filter((v) => price < regularPrice(v));
   if (price != null && !lower.length) throw badRequest('The sale price must be lower than the current price', [{ path: 'price', message: 'Enter a price below the current one' }]);
   await Variant.updateMany({ itemId }, { $set: { salePrice: null, saleUntil: null } });
   if (price != null) await Variant.updateMany({ _id: { $in: lower.map((v) => v._id) } }, { $set: { salePrice: price, saleUntil: endOfTodayIst() } });
+  const now: any[] = await Variant.find({ itemId, active: true }).lean(); const was = new Map(variants.map((v) => [String(v._id), v]));
+  for (const v of now) { const b = was.get(String(v._id)); if (b && ((b.salePrice ?? null) !== (v.salePrice ?? null))) await recordMasterChange(b, v, actor, v.salePrice ? 'sale_today' : 'sale_end'); }
   audit({ entity: 'item', entityId: itemId, action: price == null ? 'sale_end' : 'sale_today', after: { price, sizes: lower.length } });
   return { ok: true as const };
 }
@@ -226,16 +230,18 @@ export async function createVariant(itemId: string, input: any, audit: Audit) {
   return dto;
 }
 
-export async function updateVariant(itemId: string, variantId: string, input: any, audit: Audit) {
+export async function updateVariant(itemId: string, variantId: string, input: any, audit: Audit, actor: { id: string; name: string } | null = null) {
   const v: any = await Variant.findOne({ _id: variantId, itemId });
   if (!v) throw notFound('Variant');
-  const before = variantDto(v.toObject(), (await stockTotals([variantId])).get(variantId));
+  const raw = v.toObject();
+  const before = variantDto(raw, (await stockTotals([variantId])).get(variantId));
   const mrp = input.mrp ?? v.mrp, selling = input.sellingPrice ?? v.sellingPrice;
   const offer = input.offerPrice !== undefined ? input.offerPrice : v.offerPrice;
   assertPrices(mrp, selling, offer);
   v.set(input);
   if (input.mrp || input.sellingPrice) v.priceMissing = false;
   await v.save();
+  await recordMasterChange(raw, v.toObject(), actor);
   const after = variantDto(v.toObject(), (await stockTotals([variantId])).get(variantId));
   audit({ entity: 'variant', entityId: variantId, action: 'update', before, after });
   return after;

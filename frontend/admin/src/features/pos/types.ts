@@ -30,6 +30,14 @@ export const bogoDto = z.object({
   savings: z.number(),
 });
 export type PreviewLine = z.infer<typeof previewLine>;
+/** Coupons on a bill: the ones applied (with what each took off), the codes refused and why, and the customer found from a typed mobile number. */
+export const couponsDto = z.object({
+  applied: z.array(z.object({ couponId: z.string().optional(), code: z.string(), name: z.string().optional(), kind: z.string().nullable().optional(), discount: z.number().int() })),
+  errors: z.array(z.object({ code: z.string(), errorCode: z.string(), message: z.string() })).default([]),
+  discount: z.number().int(),
+  customer: z.object({ id: z.string(), name: z.string(), mobile: z.string() }).nullable().optional(),
+});
+export type CouponsInfo = z.infer<typeof couponsDto>;
 export const totalsDto = z.object({
   gross: z.number().int(), discount: z.number().int(), taxable: z.number().int(), cgst: z.number().int(), sgst: z.number().int(), igst: z.number().int(),
   tax: z.number().int().nullable(), roundOff: z.number().int(), grandTotal: z.number().int(), pieces: z.number().int(),
@@ -39,6 +47,7 @@ export const previewDto = z.object({
   lines: z.array(previewLine), totals: totalsDto, interState: z.boolean(),
   approvalNeeded: z.object({ limitPct: z.number(), requestedPct: z.number() }).nullable(),
   bogo: bogoDto.nullable().optional(),
+  coupons: couponsDto.nullable().optional(),
   payment: z.object({ paid: z.number().int(), left: z.number().int(), changeDue: z.number().int() }),
 });
 export type Preview = z.infer<typeof previewDto>;
@@ -50,6 +59,7 @@ export const invoiceDto = z.object({
   lines: z.array(previewLine), totals: totalsDto, payments: z.array(paymentLine), changeDue: z.number().int(), balanceDue: z.number().int().optional(), dueDate: z.string().nullable(), cashier: z.string(),
   shop: z.object({ name: z.string(), legalName: z.string(), address: z.array(z.string()), city: z.string(), pincode: z.string(), phone: z.string(), gstin: z.string() }),
   terms: z.string(), footer: z.string(), bogo: bogoDto.nullable().optional(),
+  coupons: z.array(z.object({ code: z.string(), name: z.string().optional(), discount: z.number().int() })).optional(),
   returned: z.array(z.number().int()),
 });
 export type Invoice = z.infer<typeof invoiceDto>;
