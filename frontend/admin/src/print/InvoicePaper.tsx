@@ -10,9 +10,15 @@ export const PAPER: Record<PrintSizeKey, { w: string; h: string | null; pad: str
   '3in': { w: '80mm', h: null, pad: '3mm', font: 10 },
   '4x6': { w: '101.6mm', h: '152.4mm', pad: '4mm', font: 10 },
 };
-export const pageCss = (size: PrintSizeKey) => {
+/**
+ * @page must be at the top level: browsers ignore it inside @media, which printed the receipt small on an A4 page with the browser's
+ * date and URL around it. Roll paper (2in, 3in) has no fixed height and `size: 80mm auto` is not valid, so the caller passes the
+ * receipt's measured height. Only the print job adds this style; screen previews must not, or two @page rules would fight.
+ */
+export const pageCss = (size: PrintSizeKey, heightMm?: number) => {
   const p = PAPER[size];
-  return `@media print { @page { size: ${p.w} ${p.h ?? 'auto'}; margin: 0; } }`;
+  const h = p.h ?? `${Math.max(30, Math.ceil(heightMm ?? 297))}mm`;
+  return `@page { size: ${p.w} ${h}; margin: 0; } @media print { html, body { margin: 0 !important; padding: 0 !important; width: ${p.w}; } }`;
 };
 
 const title = (i: Invoice) => (i.type === 'tax-invoice' ? 'Tax Invoice' : 'Bill of Supply');

@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { formatPaise } from '@thunikart/shared';
 import { code128Bars } from './code128';
 import { QrCode } from './QrCode';
@@ -37,11 +38,13 @@ export function Label({ line, t }: { line: LabelLine; t: LabelTemplate }) {
 
 /** Hidden on screen and the only thing shown when printing. The page size comes from the template. */
 export function PrintableLabels({ lines, t }: { lines: LabelLine[]; t: LabelTemplate }) {
-  return (
+  // Straight under <body>, so printing can hide the whole app with display:none.
+  return createPortal(
     <div className="print-area" aria-hidden>
       {/* @page must be at the top level: browsers ignore it inside @media, which printed one tiny label on an A4 page. */}
       <style>{`@page { size: ${t.widthMm}mm ${t.heightMm}mm; margin: 0; } @media print { html, body { margin: 0 !important; padding: 0 !important; width: ${t.widthMm}mm; } }`}</style>
       {lines.flatMap((l) => Array.from({ length: l.copies }, (_, n) => <Label key={`${l.key}-${n}`} line={l} t={t} />))}
-    </div>
+    </div>,
+    document.body,
   );
 }

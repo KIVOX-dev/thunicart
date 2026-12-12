@@ -1,5 +1,5 @@
 import { useEffect, type ReactNode } from 'react';
-import { Route, Routes } from 'react-router-dom';
+import { Navigate, Route, Routes } from 'react-router-dom';
 import { ForbiddenPage } from '../components/StatusPage';
 import { useCan } from '../features/auth/permissions';
 import { BILLING_ROUTES, BillingGate, BillingLogin, BillingScreen } from './billing';
@@ -8,7 +8,8 @@ function Guard({ perm, children }: { perm: string; children: ReactNode }) {
   return useCan()(perm) ? <>{children}</> : <ForbiddenPage />;
 }
 
-const paths = ['/billing', '/billing/bills', '/billing/lookup', '/billing/b2b', '/billing/print'];
+/** Every screen in the billing menu gets a route (tabs share their screen's route). Taken from BILLING_ROUTES so a menu entry can never point at a missing route. */
+const paths = [...new Set(BILLING_ROUTES.filter((r) => !r.tab).map((r) => r.path))];
 
 /**
  * The Billing Center. Its own route group, layout (BillingGate and its shell) and permissions (pos.*). It is loaded as a separate chunk and never
@@ -34,6 +35,8 @@ export function BillingApp() {
           const element = <Guard perm={r.perm}><BillingScreen route={r} /></Guard>;
           return path === '/billing' ? <Route key={path} index element={element} /> : <Route key={path} path={path.replace('/billing/', '')} element={element} />;
         })}
+        {/* An unknown billing address goes to the bill screen instead of a blank page. */}
+        <Route path="*" element={<Navigate to="/billing" replace />} />
       </Route>
     </Routes>
   );

@@ -5,10 +5,14 @@
 /* Tokens are imported from @thunikart/ui/tokens.css in main.tsx. */
 body { min-height: 100vh; }
 
-/* Printing: only .print-area is shown. Page size is set by the template. */
-@media screen { .print-area { display: none; } }
+/*
+ * Printing: only .print-area is printed. Page size is set by the template (@page at the top level).
+ * The app is removed with display:none, not visibility:hidden: hidden content still takes up room, which turned a one-sheet receipt into 3 sheets.
+ * On screen the print area is kept off to the side (not display:none) so the receipt can be measured before printing.
+ */
+@media screen { .print-area { position: fixed; left: -10000px; top: 0; visibility: hidden; pointer-events: none; } }
 @media print {
-  body * { visibility: hidden; }
-  .print-area, .print-area * { visibility: visible; }
-  .print-area { position: absolute; left: 0; top: 0; margin: 0; padding: 0; }
+  body:has(> .print-area) > :not(.print-area) { display: none !important; }
+  .print-area { position: static; margin: 0; padding: 0; }
+  .print-area > :last-child { page-break-after: auto !important; break-after: auto !important; }
 }

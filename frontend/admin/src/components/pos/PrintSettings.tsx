@@ -2,7 +2,7 @@ import { Button } from '@thunikart/ui';
 import { useGstMode } from '../../features/auth/permissions';
 import { PRINT_SIZES_UI, type PrintSizeKey } from '../../features/pos/types';
 import { usePrint } from '../../features/pos/use-print';
-import { InvoicePaper, pageCss } from '../../print/InvoicePaper';
+import { InvoicePaper } from '../../print/InvoicePaper';
 import { sampleInvoice } from '../../print/sample-invoice';
 
 /** Choose the default paper size for this device, see how an invoice looks on it, and print a test page. */
@@ -24,7 +24,7 @@ export function PrintSettings({ big }: { big?: boolean }) {
       </fieldset>
       <div>
         <div className="mb-2 flex items-center justify-between"><h2 className="text-xs">Preview ({gst ? 'tax invoice' : 'bill of supply'})</h2><Button className={big ? 'min-h-11' : ''} onClick={() => print(inv, size)}>Print a test page</Button></div>
-        <div className="max-h-[60vh] overflow-auto rounded border-2 border-navy-100 bg-mist p-3"><style>{pageCss(size)}</style><div style={{ transform: size === 'a4' ? 'scale(0.55)' : 'none', transformOrigin: 'top left', width: size === 'a4' ? '210mm' : undefined }}><InvoicePaper inv={inv} size={size} /></div></div>
+        <div className="max-h-[60vh] overflow-auto rounded border-2 border-navy-100 bg-mist p-3"><div style={{ transform: size === 'a4' ? 'scale(0.55)' : 'none', transformOrigin: 'top left', width: size === 'a4' ? '210mm' : undefined }}><InvoicePaper inv={inv} size={size} /></div></div>
       </div>
     </div>
   );

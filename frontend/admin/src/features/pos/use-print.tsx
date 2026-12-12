@@ -1,4 +1,5 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { createPortal } from 'react-dom';
 import { InvoicePaper, pageCss } from '../../print/InvoicePaper';
 import type { Invoice, PrintSizeKey } from './types';
 
@@ -20,18 +21,25 @@ export function PrintProvider({ children }: { children: ReactNode }) {
   const [job, setJob] = useState<{ inv: Invoice; size: PrintSizeKey } | null>(null);
   const setSize = useCallback((s: PrintSizeKey) => { setSizeState(s); try { localStorage.setItem(KEY, s); } catch { /* storage blocked */ } }, []);
   const print = useCallback((inv: Invoice, s?: PrintSizeKey) => setJob({ inv, size: s ?? size }), [size]);
+  const area = useRef<HTMLDivElement>(null);
+  const [css, setCss] = useState('');
   useEffect(() => {
     if (!job) return;
-    const done = () => setJob(null);
+    const done = () => { setJob(null); setCss(''); };
     window.addEventListener('afterprint', done, { once: true });
-    const t = setTimeout(() => window.print(), 50);
+    // Measure the receipt first: roll paper has no fixed height, so the page is made exactly as tall as the receipt (one sheet, no blank tail).
+    const paper = area.current?.querySelector<HTMLElement>('[data-size]');
+    const mm = paper ? (paper.getBoundingClientRect().height * 25.4) / 96 + 2 : undefined;
+    setCss(pageCss(job.size, mm));
+    const t = setTimeout(() => window.print(), 80);
     return () => { clearTimeout(t); window.removeEventListener('afterprint', done); };
   }, [job]);
   const value = useMemo(() => ({ print, size, setSize }), [print, size, setSize]);
   return (
     <PrintCtx.Provider value={value}>
       {children}
-      {job && <div className="print-area" aria-hidden><style>{pageCss(job.size)}</style><InvoicePaper inv={job.inv} size={job.size} /></div>}
+      {/* Straight under <body>, so printing can drop the whole app with display:none and nothing else takes up pages. */}
+      {job && createPortal(<div ref={area} className="print-area" aria-hidden><style>{css}</style><InvoicePaper inv={job.inv} size={job.size} /></div>, document.body)}
     </PrintCtx.Provider>
   );
 }
