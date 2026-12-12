@@ -36,16 +36,24 @@ export function thermalLines(s: any, n: number): { text: string; bold?: boolean 
   rule('-');
   for (const l of s.lines) {
     push(l.itemCode);
-    push(`${l.description}${gst && l.hsn ? ` (H:${l.hsn})` : ''}`.slice(0, n));
-    push(pad('', n - 22) + lpad(String(l.qty), 4) + lpad(r2(l.rate), 8) + lpad(r2(l.net), 10));
+    push(`${l.description}${l.isFree ? ' (FREE)' : ''}${gst && l.hsn ? ` (H:${l.hsn})` : ''}`.slice(0, n));
+    push(pad('', n - 22) + lpad(String(l.qty), 4) + lpad(l.isFree ? 'FREE' : r2(l.rate), 8) + lpad(r2(l.net), 10));
+    if (l.isFree && l.offer) push(`  Offer: ${l.offer}`.slice(0, n));
     if (l.discount > 0) push(lpad(`Disc -${r2(l.discount)}`, n));
   }
   rule();
+  if (s.bogo?.applied?.length) {
+    push('BOGO OFFER APPLIED', true);
+    for (const a of s.bogo.applied) push(`${a.name}: ${a.freeQty} free (${r2(a.freeValue)})`.slice(0, n));
+    push(lr('You saved:', `Rs ${r2(s.bogo.savings)}`, n), true);
+    rule();
+  }
   push(lr('Gross Total:', r2(T.gross), n));
   push(lr('Total Discount:', `-${r2(T.discount)}`, n));
   if (gst) { push(lr('Total GST Included:', r2(T.tax), n)); if (T.roundOff) push(lr('Round off:', r2(T.roundOff), n)); }
   push(lr('GRAND TOTAL:', `Rs ${r2(T.grandTotal)}`, n), true);
   for (const t of s.tenders) push(lr(`  ${t.mode.replace('_', ' ')}`, r2(t.amount), n));
+  { const due = s.tenders.filter((t: any) => t.mode === 'credit').reduce((x: number, t: any) => x + t.amount, 0); if (due > 0) push(lr('  BALANCE DUE', r2(due), n)); }
   if (gst && s.groups?.length) {
     rule('.');
     push('GST Tax Summary:', true);
@@ -105,12 +113,13 @@ async function renderA4(s: any): Promise<Buffer> {
   y += 16; doc.font('Helvetica').fontSize(7.5);
   for (const l of s.lines) {
     x = 36;
-    const cells = gst ? [l.itemCode, l.description, l.hsn, l.qty, r2(l.rate), r2(l.discount), r2(l.taxable), l.gstRate ?? '', r2(l.cgst), r2(l.sgst), r2(l.igst), r2(l.net)] : [l.itemCode, l.description, l.qty, r2(l.mrp), r2(l.rate), r2(l.discount), r2(l.net)];
+    const cells = gst ? [l.itemCode, `${l.description}${l.isFree ? ` (FREE - ${l.offer ?? 'offer'})` : ''}`, l.hsn, l.qty, r2(l.rate), r2(l.discount), r2(l.taxable), l.gstRate ?? '', r2(l.cgst), r2(l.sgst), r2(l.igst), r2(l.net)] : [l.itemCode, `${l.description}${l.isFree ? ` (FREE - ${l.offer ?? 'offer'})` : ''}`, l.qty, r2(l.mrp), r2(l.rate), r2(l.discount), r2(l.net)];
     cells.forEach((c, i) => { doc.text(String(c ?? ''), x + 2, y, { width: Number(cols[i]![1]) - 4, lineBreak: false, ellipsis: true }); x += Number(cols[i]![1]); });
     y += 14;
     if (y > 740) { doc.addPage(); y = 40; }
   }
   y += 6; doc.moveTo(36, y).lineTo(36 + W, y).stroke('#999'); y += 6;
+  if (s.bogo?.applied?.length) { doc.font('Helvetica-Bold').fontSize(8.5).text(`BOGO OFFER APPLIED: ${s.bogo.applied.map((a: any) => `${a.name} (${a.freeQty} free)`).join(', ')}. You saved Rs ${r2(s.bogo.savings)}`, 36, y, { width: 300 }); y += 26; }
   const kv = (k: string, v: string, bold = false) => { doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 10 : 8.5).text(k, 340, y, { width: 120 }).text(v, 460, y, { width: 99, align: 'right' }); y += bold ? 16 : 13; };
   kv('Gross total', r2(T.gross)); kv('Total discount', `-${r2(T.discount)}`);
   if (gst) { kv('Taxable value', r2(T.taxable)); if (T.igst) kv('IGST', r2(T.igst)); else { kv('CGST', r2(T.cgst)); kv('SGST', r2(T.sgst)); } if (T.roundOff) kv('Round off', r2(T.roundOff)); }
@@ -120,6 +129,7 @@ async function renderA4(s: any): Promise<Buffer> {
     for (const g of s.groups) { doc.font('Helvetica').text(`${g.hsn} @ ${g.rate}%   taxable ${r2(g.taxable)}   ${g.igst ? `IGST ${r2(g.igst)}` : `CGST ${r2(g.cgst)}  SGST ${r2(g.sgst)}`}`, 36, gy, { width: 290 }); gy += 11; }
   }
   y += 6; doc.font('Helvetica').fontSize(8.5).text(`Payment: ${s.tenders.map((t: any) => `${t.mode.replace('_', ' ')} ${r2(t.amount)}`).join(', ')}`, 36, y); y += 18;
+  { const due = s.tenders.filter((t: any) => t.mode === 'credit').reduce((x: number, t: any) => x + t.amount, 0); if (due > 0) { doc.font('Helvetica-Bold').fontSize(9.5).text(`BALANCE DUE: ${r2(due)}`, 36, y); y += 16; } }
   doc.font('Helvetica-Bold').text('Terms & conditions', 36, y); y += 11; doc.font('Helvetica').fontSize(8).text(String(b.termsText ?? ''), 36, y, { width: 330 }); y = Math.max(y + 50, doc.y + 10);
   doc.image(await barcode(s.invoiceNumber), 36, Math.min(y, 760), { width: 150, height: 32 });
   doc.fontSize(8).text(b.invoiceFooter ?? '', 36, Math.min(y, 760) + 36);

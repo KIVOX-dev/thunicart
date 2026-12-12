@@ -1,7 +1,7 @@
 import argon2 from 'argon2';
 import type { ClientSession } from 'mongoose';
 import type { ListQuery } from '@thunikart/shared';
-import { BusinessProfile, Customer, Item, LoyaltyLedger, SalesBill, SalesReturn, Shift, Store, StockBalance, User, Variant, WalletLedger } from '../../models';
+import { BogoFreeMovement, BusinessProfile, Customer, Item, LoyaltyLedger, SalesBill, SalesReturn, Shift, Store, StockBalance, User, Variant, WalletLedger } from '../../models';
 import { AppError, badRequest, businessRule, forbidden, notFound } from '../../lib/errors';
 import { withTransaction } from '../../lib/transaction';
 import { nextNumber } from '../../lib/numberSeries';
@@ -14,6 +14,7 @@ import { parseSizes } from '../../lib/sizes';
 import { effectivePrice } from '../../lib/stockStatus';
 import { supplyFor } from '../../lib/purchaseTax';
 import { escapeRegex, paginate, parseSort, iso } from '../../lib/list';
+import { applyBogo, attachInvoice, recordFreeMovements, recordUsage, reverseUsage } from '../bogo/bogo.apply';
 import type { AuthUser } from '../../middleware/auth';
 import type { AuditEntry } from '../../middleware/audit';
 
@@ -21,21 +22,30 @@ type Audit = (e: AuditEntry) => void;
 type Session = ClientSession;
 const SERIES = { POS: 'POS', ECM: 'ECM', CNT: 'CNT' } as const;
 
+/** The offers on a bill, for the invoice and the reports: one entry per offer with what was given free. */
+export function bogoSummary(lines: any[]) {
+  const m = new Map<string, { offerId: string; name: string; freeQty: number; freeValue: number; items: string[] }>();
+  for (const l of lines) if (l.isFree) { const k = String(l.bogoOfferId ?? l.bogoOfferName); const e = m.get(k) ?? { offerId: k, name: l.bogoOfferName ?? 'BOGO offer', freeQty: 0, freeValue: 0, items: [] as string[] }; e.freeQty += l.qty; e.freeValue += l.freeValue ?? 0; e.items.push(l.description); m.set(k, e); }
+  const applied = [...m.values()]; return applied.length ? { applied, savings: applied.reduce((a, x) => a + x.freeValue, 0) } : null;
+}
+
 export const billDto = (b: any, extra: Record<string, unknown> = {}) => ({
   id: String(b._id), invoiceNumber: b.invoiceNumber ?? null, status: b.status, channel: b.channel, storeId: String(b.storeId), customerId: b.customerId ? String(b.customerId) : null,
   customer: b.customer ?? {}, placeOfSupply: b.placeOfSupply ?? '', supply: b.supply ?? null, gstMode: b.gstMode ?? 'off',
-  lines: (b.lines ?? []).map((l: any) => ({ variantId: String(l.variantId), itemCode: l.itemCode, description: l.description, hsn: l.hsn ?? null, size: l.size ?? null, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, billDiscountShare: l.billDiscountShare, gross: l.gross, net: l.net, rate: l.gstRate ?? l.rate ?? null, taxable: l.taxable, cgst: l.cgst, sgst: l.sgst, igst: l.igst, returnedQty: l.returnedQty ?? 0 })),
-  groups: b.groups ?? [], totals: b.totals ?? {}, roundOff: b.roundOff ?? 0, grandTotal: b.grandTotal ?? 0, tenders: b.tenders ?? [], creditDue: b.creditDue ?? 0, dueDate: iso(b.dueDate),
+  lines: (b.lines ?? []).map((l: any) => ({ variantId: String(l.variantId), itemCode: l.itemCode, description: l.description, hsn: l.hsn ?? null, size: l.size ?? null, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, billDiscountShare: l.billDiscountShare, gross: l.gross, net: l.net, rate: l.gstRate ?? l.rate ?? null, taxable: l.taxable, cgst: l.cgst, sgst: l.sgst, igst: l.igst, returnedQty: l.returnedQty ?? 0, isFree: !!l.isFree, bogoOfferName: l.bogoOfferName ?? null, freeValue: l.freeValue ?? 0 })),
+  groups: b.groups ?? [], totals: b.totals ?? {}, roundOff: b.roundOff ?? 0, grandTotal: b.grandTotal ?? 0, tenders: b.tenders ?? [], creditDue: b.creditDue ?? 0, duePaid: b.duePaid ?? 0, dueRemaining: Math.max(0, (b.creditDue ?? 0) - (b.duePaid ?? 0)), dueDate: iso(b.dueDate),
   loyaltyEarned: b.loyaltyEarned ?? 0, loyaltyRedeemed: b.loyaltyRedeemed ?? 0, notes: b.notes ?? '', orderNumber: b.orderNumber ?? null,
   finalizedAt: iso(b.finalizedAt), createdAt: iso(b.createdAt)!, currency: 'INR' as const, version: b.version ?? 0, snapshot: b.snapshot ?? null, ...extra,
 });
 
 async function business(session?: Session) { return (await BusinessProfile.findOne({ singleKey: 'main' }).session(session ?? null).lean()) as any; }
 
-interface PlanLine { variantId: string; itemCode: string; description: string; hsn: string; size: string | null; qty: number; mrp: number; unitPrice: number; lineDiscount: number; discountInput: any; rate: number | null; unitCostAtSale: number }
+interface PlanLine { variantId: string; itemCode: string; description: string; hsn: string; size: string | null; qty: number; mrp: number; unitPrice: number; lineDiscount: number; discountInput: any; rate: number | null; unitCostAtSale: number; isFree?: boolean; bogoOfferId?: string; bogoOfferName?: string; freeValue?: number }
 interface Plan {
   channel: 'POS' | 'ECM' | 'CNT'; storeId: string; customerId?: string; customer: any; lines: PlanLine[]; billDiscount: number; billDiscountInput: any; notes: string; dueDate?: Date | null;
   orderNumber?: string; exchangeOfReturnId?: string; extraDiscount?: number;
+  /** Online orders were decided at checkout (free goods saved on the order); the invoice keeps that decision instead of asking the engine again. */
+  bogoPreset?: boolean; bogoExcluded?: string[]; bogoChoices?: Record<string, string>;
 }
 
 async function resolveCustomer(input: { customerId?: string; customer?: any }, b: any, session?: Session) {
@@ -48,7 +58,7 @@ async function resolveCustomer(input: { customerId?: string; customer?: any }, b
   return { id: undefined, snap: { customerId: null, name: x.name || 'Walk-in Customer', mobile: x.mobile ?? '', address: x.address ?? '', stateCode: x.stateCode ?? b?.stateCode ?? '33', gstin: x.gstin ?? '', accountGroup: 'Retail Walk-in' }, doc: null };
 }
 
-async function prepareLines(lines: any[], date: Date, gstOn: boolean, session?: Session): Promise<PlanLine[]> {
+export async function prepareLines(lines: any[], date: Date, gstOn: boolean, session?: Session): Promise<PlanLine[]> {
   const ids = lines.map((l) => l.variantId);
   const vs: any[] = await Variant.find({ _id: { $in: ids } }).session(session ?? null).lean(); const vm = new Map(vs.map((v) => [String(v._id), v]));
   const items: any[] = await Item.find({ _id: { $in: vs.map((v) => v.itemId) } }).session(session ?? null).lean(); const im = new Map(items.map((i) => [String(i._id), i]));
@@ -70,9 +80,33 @@ async function prepareLines(lines: any[], date: Date, gstOn: boolean, session?: 
     let rate: number | null = null;
     if (item?.hsn) rate = (await resolveGstRate({ hsn: item.hsn, unitPricePaise: unitPrice, date, override: item.gstRateOverride }, session))?.rate ?? null;
     if (gstOn && rate === null) throw badRequest(`GST rate is not known for ${v.itemCode}`, [{ path: `lines.${i}.variantId`, message: item?.hsn ? `No GST rate rule covers HSN ${item.hsn}` : 'The item has no HSN' }]);
-    out.push({ variantId: l.variantId, itemCode: v.itemCode, description: [item?.printName || item?.name, size, typeof l.color === 'string' ? l.color.trim() : ''].filter(Boolean).join(' '), hsn: item?.hsn ?? '', size, qty: l.qty, mrp: v.mrp ?? 0, unitPrice, lineDiscount: discountToPaise(l.discount, l.qty * unitPrice), discountInput: l.discount ?? null, rate, unitCostAtSale: v.baseCost ?? 0 });
+    out.push({ variantId: l.variantId, itemCode: v.itemCode, description: [item?.printName || item?.name, size, typeof l.color === 'string' ? l.color.trim() : ''].filter(Boolean).join(' '), hsn: item?.hsn ?? '', size, qty: l.qty, mrp: v.mrp ?? 0, unitPrice, lineDiscount: discountToPaise(l.discount, l.qty * unitPrice), discountInput: l.discount ?? null, rate, unitCostAtSale: v.baseCost ?? 0, ...(l.isFree ? { isFree: true, bogoOfferId: l.bogoOfferId, bogoOfferName: l.bogoOfferName, freeValue: l.freeValue ?? 0 } : {}) });
   }
   return out;
+}
+
+/**
+ * BOGO for a counter bill. The paid lines go to the one shared engine; the free goods come back as zero priced lines that carry the offer.
+ * Free lines sent by a client are thrown away: the server decides, never the screen.
+ */
+async function withBogo(plan: Plan, date: Date, opts: { hasLoyaltyRedeem?: boolean }, session?: Session) {
+  const paid = plan.lines.filter((l) => !l.isFree);
+  if (plan.channel !== 'POS' || plan.bogoPreset) return { lines: plan.lines, applications: [] as any[], pending: [] as any[], variants: new Map<string, any>() };
+  const vs: any[] = await Variant.find({ _id: { $in: paid.map((l) => l.variantId) } }, { itemId: 1 }).session(session ?? null).lean();
+  const its: any[] = await Item.find({ _id: { $in: vs.map((v) => v.itemId) } }, { categoryId: 1, brandId: 1 }).session(session ?? null).lean(); const im = new Map(its.map((i) => [String(i._id), i]));
+  const meta = new Map(vs.map((v) => [String(v._id), im.get(String(v.itemId))]));
+  const r = await applyBogo({
+    channel: 'POS', customerId: plan.customerId, hasLoyaltyRedeem: opts.hasLoyaltyRedeem, choices: plan.bogoChoices, excluded: plan.bogoExcluded, session,
+    lines: paid.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, categoryId: meta.get(l.variantId)?.categoryId ? String(meta.get(l.variantId).categoryId) : null, brandId: meta.get(l.variantId)?.brandId ? String(meta.get(l.variantId).brandId) : null })),
+    stock: async (ids) => { const rows: any[] = await StockBalance.find({ storeId: plan.storeId, variantId: { $in: ids } }).session(session ?? null).lean(); return Object.fromEntries(rows.map((b) => [String(b.variantId), Math.max(0, b.onHand - b.reserved)])); },
+  });
+  const free: PlanLine[] = [];
+  for (const a of r.applications) for (const f of a.freeLines) {
+    const { variant: v, item } = r.variants.get(f.variantId)!;
+    let rate: number | null = null; if (item?.hsn) rate = (await resolveGstRate({ hsn: item.hsn, unitPricePaise: f.unitValue, date, override: item.gstRateOverride }, session))?.rate ?? null;
+    free.push({ variantId: f.variantId, itemCode: v.itemCode, description: [item?.printName || item?.name, v.size].filter(Boolean).join(' '), hsn: item?.hsn ?? '', size: v.size ?? null, qty: f.qty, mrp: v.mrp ?? 0, unitPrice: 0, lineDiscount: 0, discountInput: null, rate, unitCostAtSale: v.baseCost ?? 0, isFree: true, bogoOfferId: a.offerId, bogoOfferName: a.name, freeValue: f.unitValue * f.qty });
+  }
+  return { lines: [...paid, ...free], applications: r.applications, pending: r.pending, variants: r.variants };
 }
 
 /** Above the role's maximum discount a manager PIN is needed. The approval is logged. */
@@ -101,7 +135,11 @@ async function walletBalance(customerId: string, session?: Session) {
 }
 
 function planFromInput(input: any, user: AuthUser, lines: PlanLine[], cust: Awaited<ReturnType<typeof resolveCustomer>>, billDiscount: number): Plan {
-  return { channel: input.channel ?? 'POS', storeId: input.storeId, customerId: cust.id, customer: cust.snap, lines, billDiscount, billDiscountInput: input.billDiscount ?? null, notes: input.notes ?? '', dueDate: input.dueDate ? new Date(input.dueDate) : null };
+  return { channel: input.channel ?? 'POS', storeId: input.storeId, customerId: cust.id, customer: cust.snap, lines, billDiscount, billDiscountInput: input.billDiscount ?? null, notes: input.notes ?? '', dueDate: input.dueDate ? new Date(input.dueDate) : null, bogoExcluded: input.bogo?.excluded, bogoChoices: input.bogo?.choices };
+}
+/** Taking an offer off a bill by hand needs the approve permission. */
+function assertCanRemoveOffer(user: AuthUser, input: any) {
+  if (input?.bogo?.excluded?.length && !user.isAdmin && !user.permissions.has('pos.approve')) throw forbidden('Removing a BOGO offer from a bill needs approval permission');
 }
 
 /** Totals for a draft or hold bill. Nothing is reserved and no stock moves until finalize. */
@@ -115,12 +153,14 @@ async function previewTotals(plan: Plan, session?: Session) {
 const linesDoc = (plan: Plan, calc: ReturnType<typeof calcInvoice>) => plan.lines.map((l, i) => ({ ...l, ...calc.lines[i]!, discountInput: l.discountInput, gstRate: undefined, rate: l.rate }));
 
 export async function saveBill(user: AuthUser, input: any, audit: Audit, existingId?: string, version?: number) {
-  if (input.lines === undefined && existingId) { const cur: any = await SalesBill.findById(existingId).lean(); input = { ...input, lines: cur.lines.map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, unitPrice: l.unitPrice, discount: l.discountInput ?? undefined })), storeId: input.storeId ?? String(cur.storeId), billDiscount: input.billDiscount ?? cur.billDiscountInput ?? undefined, channel: cur.channel, customerId: input.customerId ?? (cur.customerId ? String(cur.customerId) : undefined) }; }
+  if (input.lines === undefined && existingId) { const cur: any = await SalesBill.findById(existingId).lean(); input = { ...input, lines: cur.lines.filter((l: any) => !l.isFree).map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, unitPrice: l.unitPrice, discount: l.discountInput ?? undefined })), storeId: input.storeId ?? String(cur.storeId), billDiscount: input.billDiscount ?? cur.billDiscountInput ?? undefined, channel: cur.channel, customerId: input.customerId ?? (cur.customerId ? String(cur.customerId) : undefined) }; }
   const date = new Date(); const gstOn = await isGstEnabled(); const biz = await business();
   const cust = await resolveCustomer(input, biz);
   const lines = await prepareLines(input.lines, date, gstOn);
   const base = lines.reduce((a, l) => a + l.qty * l.unitPrice - l.lineDiscount, 0);
+  assertCanRemoveOffer(user, input);
   const plan = planFromInput(input, user, lines, cust, discountToPaise(input.billDiscount, base));
+  plan.lines = (await withBogo(plan, date, {})).lines;
   const { calc, supply } = await previewTotals(plan);
   const fields = { channel: plan.channel, storeId: plan.storeId, customerId: plan.customerId, customer: plan.customer, placeOfSupply: plan.customer.stateCode || biz.stateCode, supply: gstOn ? supply : null, gstMode: gstOn ? 'on' : 'off',
     lines: linesDoc(plan, calc), billDiscountInput: plan.billDiscountInput, groups: calc.groups, totals: calc.totals, roundOff: calc.totals.roundOff, grandTotal: calc.totals.grandTotal, notes: plan.notes, dueDate: plan.dueDate, status: input.hold ? 'hold' : 'draft' };
@@ -139,11 +179,15 @@ export async function previewBill(user: AuthUser, input: any) {
   const cust = await resolveCustomer(input, biz);
   const lines = await prepareLines(input.lines, date, gstOn);
   const base = lines.reduce((a, l) => a + l.qty * l.unitPrice - l.lineDiscount, 0);
+  assertCanRemoveOffer(user, input);
   const plan = planFromInput(input, user, lines, cust, discountToPaise(input.billDiscount, base));
+  const bg = await withBogo(plan, date, {});
+  plan.lines = bg.lines;
   const { calc, supply } = await previewTotals(plan);
   const bal: any[] = await StockBalance.find({ storeId: input.storeId, variantId: { $in: lines.map((l) => l.variantId) } }).lean();
   const avail = new Map(bal.map((b) => [String(b.variantId), b.onHand - b.reserved]));
-  return { gstMode: (gstOn ? 'on' : 'off') as 'on' | 'off', supply: gstOn ? supply : null, lines: linesDoc(plan, calc).map((l: any) => ({ ...l, available: avail.get(String(l.variantId)) ?? 0 })), groups: calc.groups, totals: calc.totals };
+  return { gstMode: (gstOn ? 'on' : 'off') as 'on' | 'off', supply: gstOn ? supply : null, lines: linesDoc(plan, calc).map((l: any) => ({ ...l, available: avail.get(String(l.variantId)) ?? 0 })), groups: calc.groups, totals: calc.totals,
+    bogo: { applied: bg.applications.map((a: any) => ({ offerId: a.offerId, offerCode: a.offerCode, name: a.name, title: a.title, sets: a.sets, paidValue: a.paidValue, freeQty: a.freeQty, freeValue: a.freeValue })), pending: bg.pending, savings: bg.applications.reduce((x: number, a: any) => x + a.freeValue, 0) } };
 }
 
 export async function getBill(id: string) {
@@ -165,12 +209,15 @@ export async function listBills(q: ListQuery & { channel?: string; invoiceStatus
  * Finalize in ONE transaction: check stock, take the invoice number, write the invoice and payments, write SALE ledger rows and
  * balances, update loyalty and wallet. If anything fails (for example the last piece was sold a moment ago), nothing is saved.
  */
-async function finalizeCore(user: AuthUser, plan: Plan, input: { tenders: any[]; redeemPoints?: number; approval?: any; draftId?: string; creditNoteTender?: number; walletPrepaid?: boolean; extraBillDiscount?: number }, audit: Audit, session: Session) {
+async function finalizeCore(user: AuthUser, plan: Plan, input: { bogo?: { excluded?: string[]; choices?: Record<string, string> }; tenders: any[]; redeemPoints?: number; approval?: any; draftId?: string; creditNoteTender?: number; walletPrepaid?: boolean; allowDue?: boolean; dueDate?: string; extraBillDiscount?: number }, audit: Audit, session: Session) {
   const settings = await getOperationsSettings(session);
   if (settings.requireOpenShift && plan.channel === 'POS' && !(await openShift(user, plan.storeId, session))) throw businessRule('Open a shift before billing', 'SHIFT_REQUIRED');
   const date = new Date(); const gstOn = await isGstEnabled(session); const biz = await business(session);
   const cust = plan.customerId ? await Customer.findById(plan.customerId).session(session).lean() as any : null;
   if (plan.channel === 'CNT') { if (!cust || cust.accountGroup !== 'B2B Trade' || !cust.gstin) throw badRequest('A B2B counter bill needs a B2B customer with a GSTIN', [{ path: 'customerId', message: 'GSTIN is required' }]); }
+  assertCanRemoveOffer(user, input);
+  const bogo = await withBogo({ ...plan, bogoExcluded: (input as any).bogo?.excluded ?? plan.bogoExcluded, bogoChoices: (input as any).bogo?.choices ?? plan.bogoChoices }, date, { hasLoyaltyRedeem: !!input.redeemPoints }, session);
+  plan = { ...plan, lines: bogo.lines };
   const grossBase = plan.lines.reduce((a, l) => a + l.qty * l.unitPrice - l.lineDiscount, 0);
   if (plan.channel !== 'ECM') await checkDiscount(user, plan.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0), plan.lines.reduce((a, l) => a + l.lineDiscount, 0) + plan.billDiscount, input.approval, audit);
 
@@ -190,12 +237,17 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { tenders: any[];
   // payments: one or more tenders; the amount paid equals the grand total, unless credit is used (B2B only, within the credit limit)
   const tenders = input.tenders.map((t) => ({ mode: t.mode, amount: t.amount, reference: t.reference }));
   const paid = tenders.reduce((a, t) => a + t.amount, 0);
+  const explicitCredit = tenders.filter((t) => t.mode === 'credit').reduce((a, t) => a + t.amount, 0);
+  // Partial payment: the customer pays part now. The rest is a due on this invoice, not extra sales and not revenue received.
+  if (input.allowDue && paid < grand) { tenders.push({ mode: 'credit', amount: grand - paid, reference: undefined as any }); }
   const credit = tenders.filter((t) => t.mode === 'credit').reduce((a, t) => a + t.amount, 0);
-  if (paid !== grand) throw businessRule(`Payments add up to ${paid} but the bill is ${grand}`, 'PAYMENT_MISMATCH', [{ path: 'tenders', message: `Must total ${grand}` }]);
+  const paidNow = tenders.reduce((a, t) => a + t.amount, 0);
+  if (paidNow !== grand) throw businessRule(`Payments add up to ${paid} but the bill is ${grand}`, 'PAYMENT_MISMATCH', [{ path: 'tenders', message: `Must total ${grand}` }]);
   if (credit > 0) {
-    if (!cust || cust.accountGroup !== 'B2B Trade') throw businessRule('Credit is only for B2B customers', 'CREDIT_NOT_ALLOWED');
-    const used = await SalesBill.aggregate([{ $match: { customerId: cust._id, status: 'finalized' } }, { $group: { _id: null, c: { $sum: '$creditDue' } } }]).session(session);
-    if (credit + (used[0]?.c ?? 0) > (cust.creditLimit ?? 0)) throw businessRule('This is above the customer credit limit', 'CREDIT_LIMIT_EXCEEDED');
+    if (!cust) throw businessRule('Choose a customer to leave a balance due', 'CUSTOMER_REQUIRED_FOR_DUE', [{ path: 'customerId', message: 'A due needs a customer' }]);
+    if (explicitCredit > 0 && !input.allowDue && cust.accountGroup !== 'B2B Trade') throw businessRule('Credit is only for B2B customers', 'CREDIT_NOT_ALLOWED');
+    const used = await SalesBill.aggregate([{ $match: { customerId: cust._id, status: 'finalized' } }, { $group: { _id: null, c: { $sum: { $max: [0, { $subtract: ['$creditDue', { $ifNull: ['$duePaid', 0] }] }] } } } }]).session(session);
+    if ((cust.accountGroup === 'B2B Trade' || (cust.creditLimit ?? 0) > 0) && credit + (used[0]?.c ?? 0) > (cust.creditLimit ?? 0)) throw businessRule('This is above the customer credit limit', 'CREDIT_LIMIT_EXCEEDED');
   }
   const walletUse = tenders.filter((t) => t.mode === 'wallet').reduce((a, t) => a + t.amount, 0);
   if (walletUse > 0 && !input.walletPrepaid) {
@@ -208,7 +260,7 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { tenders: any[];
   const pendingToken = `pending-${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`; // unique per finalize
   for (const [i, l] of plan.lines.entries()) {
     const v: any = await Variant.findById(l.variantId, { baseCost: 1 }).session(session).lean();
-    await postStock({ variantId: l.variantId, storeId: plan.storeId, type: 'SALE', qty: -l.qty, unitCost: v?.baseCost ?? 0, docType: plan.channel, docNumber: pendingToken, userId: user.id, at: date, allowNegative: settings.allowNegativeStock }, session);
+    await postStock({ variantId: l.variantId, storeId: plan.storeId, type: l.isFree ? 'PROMO_ISSUE' : 'SALE', qty: -l.qty, unitCost: v?.baseCost ?? 0, docType: plan.channel, docNumber: pendingToken, userId: user.id, at: date, allowNegative: settings.allowNegativeStock }, session);
     lines.push({ ...l, ...calc.lines[i]!, unitCostAtSale: v?.baseCost ?? 0, discountInput: l.discountInput });
   }
   const invoiceNumber = await nextNumber(SERIES[plan.channel], { date, session });
@@ -219,12 +271,13 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { tenders: any[];
     title: gstOn ? 'TAX INVOICE' : 'BILL OF SUPPLY', invoiceNumber, date: date.toISOString(), channel: plan.channel, store: store?.name ?? '', cashier: user.name, gstMode: gstOn ? 'on' : 'off',
     business: { legalName: biz.legalName, brandName: biz.brandName, addressLines: biz.addressLines, city: biz.city, state: biz.state, stateCode: biz.stateCode, pincode: biz.pincode, phone: biz.phone, email: biz.email, gstin: gstOn ? biz.gstin : '', pan: biz.pan, termsText: biz.termsText, invoiceFooter: biz.invoiceFooter, brandColors: biz.brandColors },
     customer: plan.customer, placeOfSupply: plan.customer.stateCode || biz.stateCode, supply: gstOn ? supply : null,
-    lines: lines.map((l) => ({ itemCode: l.itemCode, description: l.description, hsn: l.hsn, qty: l.qty, mrp: l.mrp, rate: l.unitPrice, discount: l.lineDiscount + l.billDiscountShare, net: l.net, gstRate: gstOn ? l.rate : null, taxable: gstOn ? l.taxable : null, cgst: gstOn ? l.cgst : null, sgst: gstOn ? l.sgst : null, igst: gstOn ? l.igst : null })),
+    lines: lines.map((l) => ({ itemCode: l.itemCode, description: l.description, hsn: l.hsn, qty: l.qty, mrp: l.mrp, rate: l.unitPrice, discount: l.lineDiscount + l.billDiscountShare, net: l.net, isFree: !!l.isFree, offer: l.bogoOfferName ?? null, freeValue: l.freeValue ?? 0, gstRate: gstOn ? l.rate : null, taxable: gstOn ? l.taxable : null, cgst: gstOn ? l.cgst : null, sgst: gstOn ? l.sgst : null, igst: gstOn ? l.igst : null })),
     groups: calc.groups, totals: gstOn ? calc.totals : { gross: calc.totals.gross, discount: calc.totals.discount, grandTotal: grand }, tenders, creditDue: credit, barcode: invoiceNumber,
+    bogo: bogoSummary(lines),
   };
   const fields: any = { invoiceNumber, status: 'finalized', channel: plan.channel, storeId: plan.storeId, cashierId: user.id, shiftId: shift?._id, customerId: plan.customerId, customer: plan.customer, placeOfSupply: snapshot.placeOfSupply, supply: gstOn ? supply : null, gstMode: gstOn ? 'on' : 'off',
-    lines: lines.map((l) => ({ ...l, rate: l.rate })), billDiscountInput: plan.billDiscountInput, groups: calc.groups, totals: calc.totals, roundOff: calc.totals.roundOff, grandTotal: grand, tenders, creditDue: credit, dueDate: plan.dueDate,
-    loyaltyEarned: earn, loyaltyRedeemed: input.redeemPoints ?? 0, notes: plan.notes, snapshot, orderNumber: plan.orderNumber, exchangeOfReturnId: plan.exchangeOfReturnId, finalizedAt: date };
+    lines: lines.map((l) => ({ ...l, rate: l.rate })), billDiscountInput: plan.billDiscountInput, groups: calc.groups, totals: calc.totals, roundOff: calc.totals.roundOff, grandTotal: grand, tenders, creditDue: credit, dueDate: plan.dueDate ?? (input.dueDate ? new Date(input.dueDate) : credit > 0 ? new Date(date.getTime() + 30 * 86400000) : null),
+    bogo: snapshot.bogo, loyaltyEarned: earn, loyaltyRedeemed: input.redeemPoints ?? 0, notes: plan.notes, snapshot, orderNumber: plan.orderNumber, exchangeOfReturnId: plan.exchangeOfReturnId, finalizedAt: date };
   let id: string;
   if (input.draftId) {
     const r = await SalesBill.findOneAndUpdate({ _id: input.draftId, status: { $in: ['draft', 'hold'] } }, { $set: fields, $inc: { version: 1 } }, { new: true, session }).lean() as any;
@@ -232,6 +285,11 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { tenders: any[];
     id = String(r._id);
   } else { const [d] = await SalesBill.create([{ ...fields, createdBy: user.id }], { session }); id = String(d!._id); }
   await (await import('../../models')).StockLedger.updateMany({ docNumber: pendingToken }, { $set: { docNumber: invoiceNumber, docId: id } }, { session });
+  if (plan.bogoPreset) { if (plan.orderNumber) await attachInvoice(plan.orderNumber, id, invoiceNumber, plan.storeId, session); }
+  else if (bogo.applications.length) {
+    const usages = await recordUsage({ session, channel: 'POS', applications: bogo.applications, variants: bogo.variants, customerId: plan.customerId, storeId: plan.storeId, billId: id, invoiceNumber, costOf: (v) => lines.find((x) => x.variantId === v)?.unitCostAtSale ?? 0 });
+    await recordFreeMovements(usages, { session, storeId: plan.storeId, docType: 'POS', docNumber: invoiceNumber });
+  }
   if (walletUse > 0 && !input.walletPrepaid) await WalletLedger.create([{ customerId: plan.customerId, amount: -walletUse, type: 'DEBIT', docType: 'INVOICE', docNumber: invoiceNumber }], { session });
   if (input.redeemPoints) await LoyaltyLedger.create([{ customerId: plan.customerId, points: -input.redeemPoints, type: 'REDEEM', docType: 'INVOICE', docNumber: invoiceNumber }], { session });
   if (earn > 0) await LoyaltyLedger.create([{ customerId: plan.customerId, points: earn, type: 'EARN', docType: 'INVOICE', docNumber: invoiceNumber }], { session });
@@ -244,7 +302,7 @@ export async function finalizeBill(user: AuthUser, id: string, input: any, audit
     if (!b) throw notFound('Bill');
     if (!['draft', 'hold'].includes(b.status)) throw businessRule('This bill is already finalized', 'ALREADY_FINALIZED');
     const plan: Plan = { channel: b.channel, storeId: String(b.storeId), customerId: b.customerId ? String(b.customerId) : undefined, customer: b.customer, billDiscount: 0, billDiscountInput: b.billDiscountInput, notes: b.notes, dueDate: b.dueDate,
-      lines: b.lines.map((l: any) => ({ variantId: String(l.variantId), itemCode: l.itemCode, description: l.description, hsn: l.hsn ?? '', size: l.size ?? null, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, discountInput: l.discountInput, rate: l.rate ?? null, unitCostAtSale: 0 })) };
+      lines: b.lines.filter((l: any) => !l.isFree).map((l: any) => ({ variantId: String(l.variantId), itemCode: l.itemCode, description: l.description, hsn: l.hsn ?? '', size: l.size ?? null, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, discountInput: l.discountInput, rate: l.rate ?? null, unitCostAtSale: 0 })) };
     plan.billDiscount = (b.lines as any[]).reduce((a, l) => a + (l.billDiscountShare ?? 0), 0);
     // refresh the rates at the bill date; prices stay as saved on the draft
     const gstOn = await isGstEnabled(session);
@@ -276,8 +334,8 @@ export async function createInbound(user: AuthUser, input: any, audit: Audit, se
   const store: any = input.storeId ? { _id: input.storeId } : await Store.findOne({ type: 'online', active: true }).lean();
   if (!store) throw badRequest('No online store exists');
   const cust = await resolveCustomer({ customerId: input.customerId, customer: input.customer }, biz);
-  const lines = await prepareLines(input.lines.map((l: any) => ({ variantId: l.variantId, qty: l.qty, size: l.size, unitPrice: l.unitPrice, discount: l.discountAmount ? { type: 'amount', value: l.discountAmount } : undefined })), new Date(), gstOn);
-  const plan: Plan = { channel: 'ECM', storeId: String(store._id), customerId: cust.id, customer: { ...cust.snap, address: input.shipTo || cust.snap.address }, lines, billDiscount: 0, billDiscountInput: null, notes: `Online order ${input.orderNumber}`, orderNumber: input.orderNumber };
+  const lines = await prepareLines(input.lines.map((l: any) => ({ variantId: l.variantId, qty: l.qty, size: l.size, unitPrice: l.unitPrice, discount: l.discountAmount ? { type: 'amount', value: l.discountAmount } : undefined, ...(l.isFree ? { isFree: true, bogoOfferId: l.bogoOfferId, bogoOfferName: l.bogoOfferName, freeValue: l.freeValue } : {}) })), new Date(), gstOn);
+  const plan: Plan = { channel: 'ECM', storeId: String(store._id), customerId: cust.id, customer: { ...cust.snap, address: input.shipTo || cust.snap.address }, lines, billDiscount: 0, billDiscountInput: null, notes: `Online order ${input.orderNumber}`, orderNumber: input.orderNumber, bogoPreset: true };
   let shippingNote = '';
   if (input.shippingCharge > 0) shippingNote = `Shipping ${input.shippingCharge}`;
   const run = (s: Session) => finalizeCore(user, { ...plan, notes: `${plan.notes}${shippingNote ? ` | ${shippingNote}` : ''}` }, { tenders: input.tenders, walletPrepaid: input.walletPrepaid, extraBillDiscount: couponDiscount }, audit, s);
@@ -303,7 +361,8 @@ async function damagedStoreId(session: Session) {
 }
 const returnDtoOf = (r: any) => ({ id: String(r._id), creditNoteNumber: r.creditNoteNumber, invoiceId: String(r.invoiceId), invoiceNumber: r.invoiceNumber, reason: r.reason, lines: r.lines, totals: r.totals, refundTotal: r.refundTotal, refunds: r.refunds, refundTo: r.refundTo, exchangeInvoiceId: r.exchangeInvoiceId ? String(r.exchangeInvoiceId) : null, isCancellation: !!r.isCancellation, currency: 'INR' as const, createdAt: iso(r.createdAt)! });
 
-async function doReturn(user: AuthUser, b: any, input: any, opts: { cancel?: boolean }, audit: Audit, session: Session) {
+/** The return rules (window, quantity, discounted items) and the value of each returned line. The preview and the real return both use this. */
+export async function returnLines(b: any, input: any, opts: { cancel?: boolean }, session?: Session) {
   const settings = await getOperationsSettings(session);
   const ageH = (Date.now() - new Date(b.finalizedAt).getTime()) / 3600000;
   if (!opts.cancel && !input.skipChecks) {
@@ -311,10 +370,10 @@ async function doReturn(user: AuthUser, b: any, input: any, opts: { cancel?: boo
     if (input.reason === 'defect' && b.channel === 'ECM' && ageH > settings.defectReportHours) throw businessRule(`Defects on online orders must be reported within ${settings.defectReportHours} hours`, 'DEFECT_WINDOW_PASSED');
   }
   const gstOn = b.gstMode === 'on'; const supply = b.supply ?? 'intra';
-  const rlines: any[] = []; const want = opts.cancel ? b.lines.map((l: any) => ({ variantId: String(l.variantId), qty: l.qty - (l.returnedQty ?? 0) })).filter((l: any) => l.qty > 0) : input.lines;
+  const rlines: any[] = []; const want = opts.cancel ? b.lines.map((l: any) => ({ variantId: String(l.variantId), qty: l.qty - (l.returnedQty ?? 0), isFree: !!l.isFree })).filter((l: any) => l.qty > 0) : input.lines;
   if (!want.length) throw businessRule('Nothing is left to return on this invoice', 'NOTHING_TO_RETURN');
   for (const [i, w] of want.entries()) {
-    const l = b.lines.find((x: any) => String(x.variantId) === w.variantId);
+    const l = b.lines.find((x: any) => String(x.variantId) === w.variantId && !!x.isFree === !!w.isFree);
     if (!l) throw badRequest('This item is not on the invoice', [{ path: `lines.${i}.variantId`, message: 'Not on the invoice' }]);
     if (w.qty > l.qty - (l.returnedQty ?? 0)) throw businessRule(`Only ${l.qty - (l.returnedQty ?? 0)} of ${l.itemCode} can still be returned`, 'RETURN_EXCEEDS_SALE');
     // Items sold at a discount are not returnable unless the client allows it (invoice terms, point 3)
@@ -322,8 +381,14 @@ async function doReturn(user: AuthUser, b: any, input: any, opts: { cancel?: boo
     const net = w.qty === l.qty ? l.net : divRoundHalfUp(l.net * w.qty, l.qty);
     const rate = gstOn ? l.rate : null; const taxable = rate ? taxableOf(net, rate) : net;
     const half = rate ? divRoundHalfUp(taxable * Math.round(rate * 100), 20000) : 0; const ig = rate ? divRoundHalfUp(taxable * Math.round(rate * 100), 10000) : 0;
-    rlines.push({ variantId: l.variantId, itemCode: l.itemCode, description: l.description, hsn: l.hsn, qty: w.qty, unitPrice: l.unitPrice, net, rate, taxable, cgst: supply === 'inter' ? 0 : half, sgst: supply === 'inter' ? 0 : half, igst: supply === 'inter' ? ig : 0, unitCost: l.unitCostAtSale ?? 0 });
+    rlines.push({ variantId: l.variantId, itemCode: l.itemCode, description: l.description, hsn: l.hsn, qty: w.qty, unitPrice: l.unitPrice, net, rate, taxable, cgst: supply === 'inter' ? 0 : half, sgst: supply === 'inter' ? 0 : half, igst: supply === 'inter' ? ig : 0, unitCost: l.unitCostAtSale ?? 0, isFree: !!l.isFree, bogoOfferId: l.bogoOfferId });
   }
+  return rlines;
+}
+
+async function doReturn(user: AuthUser, b: any, input: any, opts: { cancel?: boolean }, audit: Audit, session: Session) {
+  const rlines = await returnLines(b, input, opts, session);
+  const gstOn = b.gstMode === 'on'; const supply = b.supply ?? 'intra';
   const refundTotal = rlines.reduce((a, l) => a + l.net, 0);
   const totals = { taxable: rlines.reduce((a, l) => a + l.taxable, 0), cgst: rlines.reduce((a, l) => a + l.cgst, 0), sgst: rlines.reduce((a, l) => a + l.sgst, 0), igst: rlines.reduce((a, l) => a + l.igst, 0), net: refundTotal };
   const date = new Date(); const cnNumber = await nextNumber('CN', { date, session });
@@ -332,7 +397,9 @@ async function doReturn(user: AuthUser, b: any, input: any, opts: { cancel?: boo
     await postStock({ variantId: String(l.variantId), storeId: damaged ?? String(b.storeId), type: 'SALE_RETURN', qty: l.qty, unitCost: l.unitCost, docType: 'CREDIT_NOTE', docNumber: cnNumber, userId: user.id, at: date }, session);
     l.restockStoreId = damaged ?? b.storeId; l.damaged = !!damaged;
   }
-  for (const l of b.lines) { const r = rlines.find((x) => String(x.variantId) === String(l.variantId)); if (r) l.returnedQty = (l.returnedQty ?? 0) + r.qty; }
+  for (const l of b.lines) { const r = rlines.find((x) => String(x.variantId) === String(l.variantId) && !!x.isFree === !!l.isFree); if (r) l.returnedQty = (l.returnedQty ?? 0) + r.qty; }
+  // a free product coming back on its own: log it against the offer (a full cancellation is reversed in one go by reverseUsage)
+  if (!opts.cancel) for (const l of rlines) if (l.isFree && l.bogoOfferId) await BogoFreeMovement.create([{ offerId: l.bogoOfferId, variantId: l.variantId, storeId: damaged ?? b.storeId, qty: -l.qty, unitCost: l.unitCost, docType: 'CREDIT_NOTE', docNumber: cnNumber, kind: 'restore' }], { session });
 
   // Exchange: a new bill linked to this return. The credit pays for it; the difference is collected or refunded.
   let exchangeId: string | undefined; let creditUsed = 0;
@@ -354,7 +421,20 @@ async function doReturn(user: AuthUser, b: any, input: any, opts: { cancel?: boo
     } else {
       const paidTenders = (b.tenders as any[]).filter((t) => t.mode !== 'credit_note');
       const shares = allocateProportionally(refundNow, paidTenders.map((t) => t.amount));
-      paidTenders.forEach((t, i) => { if (shares[i]! > 0) refunds.push({ mode: t.mode, amount: shares[i], reference: t.reference }); });
+      // Only what is still unpaid can be taken off a due. A due the customer already paid comes back as money.
+      let dueLeft = Math.max(0, (b.creditDue ?? 0) - (b.duePaid ?? 0)); let excess = 0;
+      paidTenders.forEach((t, i) => {
+        const share = shares[i]!;
+        if (share <= 0) return;
+        if (t.mode !== 'credit') { refunds.push({ mode: t.mode, amount: share, reference: t.reference }); return; }
+        const adjust = Math.min(share, dueLeft); dueLeft -= adjust; excess += share - adjust;
+        if (adjust > 0) refunds.push({ mode: 'credit', amount: adjust, reference: t.reference });
+      });
+      // The cashier may say how the money was handed back. Due adjustments and wallet money stay where they are.
+      const isMoney = (r: any) => r.mode !== 'credit' && r.mode !== 'wallet';
+      const money = refunds.filter(isMoney).reduce((a, r) => a + r.amount, 0) + excess;
+      if (input.refundMode && money > 0) refunds.splice(0, refunds.length, ...refunds.filter((r) => !isMoney(r)), { mode: input.refundMode, amount: money });
+      else if (excess > 0) refunds.push({ mode: 'cash', amount: excess });
       // money that was paid from the wallet goes back to the wallet
       const toWallet = refunds.filter((r) => r.mode === 'wallet').reduce((a, r) => a + r.amount, 0);
       if (toWallet > 0 && b.customerId) await WalletLedger.create([{ customerId: b.customerId, amount: toWallet, type: 'REFUND', docType: 'CREDIT_NOTE', docNumber: cnNumber }], { session });
@@ -384,7 +464,9 @@ export async function cancelInvoice(user: AuthUser, id: string, note: string, au
     const b: any = await SalesBill.findById(id).session(session);
     if (!b) throw notFound('Invoice');
     if (b.status !== 'finalized') throw businessRule(`This invoice is ${b.status}`, 'BAD_STATUS');
-    return doReturn(user, b.toObject(), { reason: 'other', note, refundTo }, { cancel: true }, audit, session);
+    const rid2 = await doReturn(user, b.toObject(), { reason: 'other', note, refundTo }, { cancel: true }, audit, session);
+    await reverseUsage({ billId: String(b._id), orderNumber: b.orderNumber }, 'Invoice cancelled', session);
+    return rid2;
   });
   const r: any = await SalesReturn.findById(rid).lean();
   audit({ entity: 'invoice', entityId: id, action: 'cancel', after: { creditNoteNumber: r.creditNoteNumber } });

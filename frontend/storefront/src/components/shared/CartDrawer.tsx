@@ -5,6 +5,7 @@ import { formatPaise } from '@/lib/format';
 import { Icon } from './Icon';
 import { useCart } from './cart-context';
 import { Photo } from '@/components/shared/Photo';
+import { FreeLineRow } from './BogoParts';
 
 /** Cart drawer: the lines as priced by the API, quantity steppers, quick links and a Checkout button. */
 export function CartDrawer() {
@@ -18,7 +19,7 @@ export function CartDrawer() {
         <div className="py-10 text-center"><p className="text-sm text-muted">Your bag is empty.</p><div className="mt-4 flex flex-col gap-2 text-sm"><Link href="/c/new-arrivals" onClick={close} className="underline">New arrivals</Link><Link href="/c/bestseller" onClick={close} className="underline">Bestsellers</Link></div></div>
       ) : (
         <ul className="divide-y divide-line" aria-label="Items in your bag">
-          {(p?.lines ?? []).map((l) => (
+          {(p?.lines ?? []).map((l) => l.isFree ? <FreeLineRow key={`free-${l.variantId}-${l.offerName}`} l={l} compact /> : (
             <li key={l.variantId} className="flex gap-3 py-3">
               
               <Photo src={l.image} alt="" width={72} height={96} className="h-24 w-[72px] rounded-lg object-cover" />

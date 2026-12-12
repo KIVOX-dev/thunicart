@@ -1,6 +1,6 @@
 import { Suspense, type ReactNode } from 'react';
 import { Link, Navigate, NavLink, Outlet, Route, Routes, useLocation, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, FileText, Home, Image, Menu, ShoppingBag, Tag, Undo2, Users, type LucideIcon } from 'lucide-react';
+import { ArrowLeft, FileText, Gift, Home, Image, Menu, ShoppingBag, Tag, Undo2, Users, type LucideIcon } from 'lucide-react';
 import { ListSkeleton } from '@thunikart/ui';
 import { Logo } from '../components/Logo';
 import { PageHeader } from '../components/PageHeader';
@@ -10,6 +10,7 @@ import { OnlineReturns } from '../components/returns/CustomerReturns';
 import { HomeLayoutEditor } from '../components/store/HomeLayoutEditor';
 import { StoreBanners, StoreContent, StoreOrders, StoreProducts } from '../components/store/StorePanels';
 import { useCan } from '../features/auth/permissions';
+import { BogoManager } from '../components/bogo/BogoManager';
 import { CustomersDesktop } from '../views/desktop/customers/CustomersDesktop';
 import { CustomersMobile } from '../views/mobile/customers/CustomersMobile';
 import { AuthGate } from './auth-gate';
@@ -25,6 +26,7 @@ const SECTIONS: Section[] = [
   { key: 'banners', label: 'Banners', icon: Image, perm: 'cms.view', title: 'Banners', about: 'Pictures at the top of the website home page.' },
   { key: 'content', label: 'Content', icon: FileText, perm: 'cms.view', title: 'Website pages', about: 'About, Contact, Privacy, Terms and Refund pages.' },
   { key: 'customers', label: 'Customers', icon: Users, perm: 'customers.view', title: 'Online customers', about: 'People who signed up on the website.' },
+  { key: 'bogo', label: 'BOGO Offers', icon: Gift, perm: 'bogo.view', title: 'BOGO Offers', about: 'Buy One Get One offers that run on the website: create, schedule and track them.' },
 ];
 
 function useSections() {
@@ -47,6 +49,7 @@ function Body({ k, compact }: { k: string; compact: boolean }) {
         <HomeLayoutEditor />
       </div>
     );
+    case 'bogo': return <BogoManager panel="online" />;
     case 'banners': return <StoreBanners compact={compact} />;
     case 'content': return <StoreContent compact={compact} />;
     default: return <ResponsiveView desktop={<CustomersDesktop onlyOnline />} mobile={<CustomersMobile onlyOnline />} />;

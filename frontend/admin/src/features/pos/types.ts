@@ -21,6 +21,13 @@ export const previewLine = z.object({
   variantId: z.string(), code: z.string(), name: z.string(), size: z.string(), color: z.string(), hsn: z.string(),
   qty: z.number().int(), rate: z.number().int(), discount: z.number().int(), taxableValue: z.number().int(), taxRate: z.number().nullable(),
   cgst: z.number().int(), sgst: z.number().int(), igst: z.number().int(), net: z.number().int(), available: z.number().int(),
+  /** BOGO: a free product the server added at ₹0, the offer that gave it, and what it would have cost. */
+  isFree: z.boolean().optional(), offer: z.string().optional(), freeValue: z.number().int().optional(), offerId: z.string().optional(),
+});
+export const bogoDto = z.object({
+  applied: z.array(z.object({ offerId: z.string().optional(), name: z.string(), sets: z.number().optional(), freeQty: z.number(), freeValue: z.number() })),
+  pending: z.array(z.object({ offerId: z.string(), name: z.string(), options: z.array(z.object({ variantId: z.string(), qty: z.number() })) })).optional(),
+  savings: z.number(),
 });
 export type PreviewLine = z.infer<typeof previewLine>;
 export const totalsDto = z.object({
@@ -31,6 +38,7 @@ export type Totals = z.infer<typeof totalsDto>;
 export const previewDto = z.object({
   lines: z.array(previewLine), totals: totalsDto, interState: z.boolean(),
   approvalNeeded: z.object({ limitPct: z.number(), requestedPct: z.number() }).nullable(),
+  bogo: bogoDto.nullable().optional(),
   payment: z.object({ paid: z.number().int(), left: z.number().int(), changeDue: z.number().int() }),
 });
 export type Preview = z.infer<typeof previewDto>;
@@ -39,9 +47,9 @@ export const paymentLine = z.object({ mode: z.string(), amount: z.number().int()
 export const invoiceDto = z.object({
   id: z.string(), number: z.string(), type: z.enum(['bill-of-supply', 'tax-invoice']), gst: z.boolean(), date: z.string(), time: z.string(), channel: z.string(), storeName: z.string(),
   customer: z.object({ name: z.string(), mobile: z.string(), gstin: z.string(), state: z.string() }).nullable(),
-  lines: z.array(previewLine), totals: totalsDto, payments: z.array(paymentLine), changeDue: z.number().int(), dueDate: z.string().nullable(), cashier: z.string(),
+  lines: z.array(previewLine), totals: totalsDto, payments: z.array(paymentLine), changeDue: z.number().int(), balanceDue: z.number().int().optional(), dueDate: z.string().nullable(), cashier: z.string(),
   shop: z.object({ name: z.string(), legalName: z.string(), address: z.array(z.string()), city: z.string(), pincode: z.string(), phone: z.string(), gstin: z.string() }),
-  terms: z.string(), footer: z.string(),
+  terms: z.string(), footer: z.string(), bogo: bogoDto.nullable().optional(),
   returned: z.array(z.number().int()),
 });
 export type Invoice = z.infer<typeof invoiceDto>;

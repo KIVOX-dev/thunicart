@@ -23,6 +23,15 @@ const stockFields: FieldSpec[] = [
   { key: 'binLocation', label: 'Bin location', aliases: ['binlocation', 'bin'] },
   { key: 'type', label: 'Type', aliases: ['type'] },
   { key: 'reorderLevel', label: 'Reorder level', aliases: ['reorderlevel', 'reorderqty'] },
+  { key: 'gstRate', label: 'GST percent', aliases: ['gst', 'gstpercent', 'gstpercentage', 'gstrate', 'gst%'] },
+  { key: 'gstRecoverable', label: 'GST recoverable (Yes/No)', aliases: ['gstrecoverable', 'inputgst', 'itceligible'] },
+  { key: 'discountPercent', label: 'Discount percent', aliases: ['discountpercent', 'discountpercentage', 'discount%', 'disc%'] },
+  { key: 'discountAmount', label: 'Discount amount (rupees)', aliases: ['discountamount', 'discountamt', 'discamount', 'discountrs'] },
+  { key: 'transportCharges', label: 'Transportation charges', aliases: ['transportcharges', 'transportation', 'transportationcharges', 'freight'] },
+  { key: 'packingCharges', label: 'Packing charges', aliases: ['packingcharges', 'packing'] },
+  { key: 'loadingCharges', label: 'Loading charges', aliases: ['loadingcharges', 'loading'] },
+  { key: 'otherCharges', label: 'Other expenses', aliases: ['othercharges', 'otherexpenses', 'other'] },
+  { key: 'totalCharges', label: 'Total miscellaneous expenses', aliases: ['totalmiscellaneousexpenses', 'totalmisc', 'miscellaneous', 'totalcharges'] },
 ];
 
 export const FIELDS: Record<Target, FieldSpec[]> = {

@@ -55,13 +55,21 @@ export function InvoicePaper({ inv, size }: { inv: Invoice; size: PrintSizeKey }
       {inv.customer && <div>Customer: {inv.customer.name}{inv.customer.mobile && ` (${inv.customer.mobile})`}{gst && inv.customer.gstin && ` GSTIN ${inv.customer.gstin}`}</div>}
       {inv.dueDate && <div>Due date: {formatDate(inv.dueDate)}</div>}
       <div style={{ borderTop: '1px solid #000', margin: '6px 0' }} />
+      {inv.bogo && inv.bogo.applied.length > 0 && (
+        <div style={{ border: '1px dashed #000', padding: 4, marginBottom: 6 }} data-testid="invoice-bogo">
+          <b>BOGO OFFER APPLIED</b>
+          {inv.bogo.applied.map((a, i) => <div key={i}>{a.name}: {a.freeQty} free item(s), worth {formatPaise(a.freeValue)}</div>)}
+          <div>You saved {formatPaise(inv.bogo.savings)}</div>
+        </div>
+      )}
 
       {thermal ? (
         <div>
           {inv.lines.map((l, i) => (
             <div key={i} style={{ marginBottom: 4 }}>
-              <div style={{ fontWeight: 600 }}>{l.name} {l.size}</div>
-              <div style={rowS}><span>{l.qty} x {formatPaise(l.rate)}{l.discount ? ` less ${formatPaise(l.discount)}` : ''}{gst && l.hsn ? ` HSN ${l.hsn}` : ''}</span><b>{formatPaise(l.net)}</b></div>
+              <div style={{ fontWeight: 600 }}>{l.name} {l.size}{l.isFree ? ' (FREE)' : ''}</div>
+              {l.isFree && <div style={{ fontSize: p.font - 1 }}>Offer: {l.offer}</div>}
+              <div style={rowS}><span>{l.isFree ? `${l.qty} x ${formatPaise(l.freeValue && l.qty ? Math.round(l.freeValue / l.qty) : 0)} FREE` : `${l.qty} x ${formatPaise(l.rate)}`}{l.discount ? ` less ${formatPaise(l.discount)}` : ''}{gst && l.hsn ? ` HSN ${l.hsn}` : ''}</span><b>{formatPaise(l.net)}</b></div>
             </div>
           ))}
         </div>
@@ -75,7 +83,7 @@ export function InvoicePaper({ inv, size }: { inv: Invoice; size: PrintSizeKey }
           <tbody>
             {inv.lines.map((l, i) => (
               <tr key={i} style={{ verticalAlign: 'top' }}>
-                <td>{l.name} {l.size}</td>{gst && <td>{l.hsn}</td>}<td style={right}>{l.qty}</td><td style={right}>{formatPaise(l.rate)}</td><td style={right}>{l.discount ? formatPaise(l.discount) : ''}</td>{gst && <td style={right}>{l.taxRate}</td>}<td style={right}>{formatPaise(l.net)}</td>
+                <td>{l.name} {l.size}{l.isFree && <b> (FREE{l.offer ? ` · ${l.offer}` : ''})</b>}</td>{gst && <td>{l.hsn}</td>}<td style={right}>{l.qty}</td><td style={right}>{formatPaise(l.rate)}</td><td style={right}>{l.discount ? formatPaise(l.discount) : ''}</td>{gst && <td style={right}>{l.taxRate}</td>}<td style={right}>{formatPaise(l.net)}</td>
               </tr>
             ))}
           </tbody>
@@ -91,7 +99,8 @@ export function InvoicePaper({ inv, size }: { inv: Invoice; size: PrintSizeKey }
       {gst && t.igst > 0 && <div style={rowS}><span>IGST</span><span>{formatPaise(t.igst)}</span></div>}
       {gst && <div style={rowS}><span>Round off</span><span>{t.roundOff < 0 ? '-' : ''}{formatPaise(Math.abs(t.roundOff))}</span></div>}
       <div style={{ ...rowS, fontWeight: 700, fontSize: p.font + 3, borderTop: '1px solid #000', marginTop: 3, paddingTop: 3 }}><span>Grand total</span><span data-testid="invoice-grand-total">{formatPaise(t.grandTotal)}</span></div>
-      {inv.payments.map((x, i) => <div key={i} style={rowS}><span>Paid by {x.mode}{x.reference && ` (${x.reference})`}</span><span>{formatPaise(x.amount)}</span></div>)}
+      {inv.payments.filter((x) => x.mode !== 'credit' || (inv.balanceDue ?? 0) <= 0).map((x, i) => <div key={i} style={rowS}><span>Paid by {x.mode}{x.reference && ` (${x.reference})`}</span><span>{formatPaise(x.amount)}</span></div>)}
+      {(inv.balanceDue ?? 0) > 0 && <div style={{ ...rowS, fontWeight: 700 }} data-testid="invoice-balance-due"><span>BALANCE DUE{inv.dueDate ? ` by ${formatDate(inv.dueDate)}` : ''}</span><span>{formatPaise(inv.balanceDue ?? 0)}</span></div>}
       {inv.changeDue > 0 && <div style={rowS}><span>Change returned</span><span>{formatPaise(inv.changeDue)}</span></div>}
 
       {gst && wide && (

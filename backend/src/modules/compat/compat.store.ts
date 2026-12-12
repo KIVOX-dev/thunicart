@@ -159,12 +159,12 @@ export function registerStoreCompat(app: FastifyInstance) {
    * same function (stock, price, coupon, GST when on) and returns the storefront's shape. The only rule applied here is the shipping rule from the store settings.
    */
   app.post(`${P}/cart/price`, async (req, reply) => {
-    const body = (req.body ?? {}) as { lines?: Array<{ variantId?: string; qty?: number }>; coupon?: string | null };
+    const body = (req.body ?? {}) as { lines?: Array<{ variantId?: string; qty?: number }>; coupon?: string | null; bogoChoices?: Record<string, string> };
     const lines = (body.lines ?? []).filter((l) => /^[a-f\d]{24}$/i.test(l.variantId ?? '') && Number(l.qty) > 0).map((l) => ({ variantId: String(l.variantId), qty: Math.min(20, Math.floor(Number(l.qty))) }));
     if (!lines.length) return reply.send({ lines: [], subtotal: 0, discount: 0, shipping: 0, tax: null, walletUsed: 0, total: 0, coupon: null, couponError: null, unavailable: [], pieces: 0 });
     let priced: any; let couponError: string | null = null;
-    try { priced = await priceCart(lines, body.coupon || null, undefined); }
-    catch (e: any) { if (String(e?.code ?? '').startsWith('COUPON')) { couponError = e.message; priced = await priceCart(lines, null, undefined); } else throw e; }
+    try { priced = await priceCart(lines, body.coupon || null, undefined, 'intra', { choices: body.bogoChoices ?? {} }); }
+    catch (e: any) { if (String(e?.code ?? '').startsWith('COUPON')) { couponError = e.message; priced = await priceCart(lines, null, undefined, 'intra', { choices: body.bogoChoices ?? {} }); } else throw e; }
     const variants: any[] = await Variant.find({ _id: { $in: lines.map((l) => l.variantId) } }).select('itemId').lean();
     const items: any[] = await Item.find({ _id: { $in: variants.map((v) => v.itemId) } }).select('slug').lean();
     const itemOf = new Map(variants.map((v) => [String(v._id), items.find((i) => String(i._id) === String(v.itemId))]));
@@ -172,16 +172,22 @@ export function registerStoreCompat(app: FastifyInstance) {
     const ship = shipping.freeAbove != null && priced.subtotal >= shipping.freeAbove ? 0 : (shipping.flatCharge ?? 0);
     const out = priced.lines.map((l: any) => {
       const it = itemOf.get(l.variantId);
-      return { variantId: l.variantId, productId: String(it?._id ?? l.variantId), slug: it?.slug ?? '', name: niceName(l.name), image: l.image ? img(req, l.image) : '', size: niceSize(l.size), color: l.color || 'Standard', qty: l.qty, mrp: l.mrp, price: l.unitPrice, lineTotal: l.lineTotal, stock: l.available, available: l.inStock, message: l.inStock ? null : l.available === 0 ? 'Sold out' : `Only ${l.available} left` };
+      return { variantId: l.variantId, productId: String(it?._id ?? l.variantId), slug: it?.slug ?? '', name: niceName(l.name), image: l.image ? img(req, l.image) : '', size: niceSize(l.size), color: l.color || 'Standard', qty: l.qty, mrp: l.mrp, price: l.unitPrice, lineTotal: l.lineTotal, stock: l.available, available: l.inStock, message: l.inStock ? null : l.available === 0 ? 'Sold out' : `Only ${l.available} left`, ...(l.isFree ? { isFree: true, offerName: l.bogoOfferName, originalPrice: l.originalPrice } : {}) };
     });
     const nameOf = (id: string) => out.find((o: any) => o.variantId === id);
     return reply.send({
       lines: out, subtotal: priced.subtotal, discount: priced.couponDiscount ?? 0, shipping: ship, tax: priced.taxSplit ? priced.taxSplit.tax : null, walletUsed: 0, total: priced.goodsTotal + ship,
       coupon: priced.coupon ? { code: priced.coupon.code, message: priced.coupon.message } : null, couponError,
       unavailable: (priced.unavailable ?? []).map((u: any) => ({ variantId: u.variantId, name: nameOf(u.variantId)?.name ?? u.itemCode, size: nameOf(u.variantId)?.size ?? '', message: u.available === 0 ? 'Sold out' : `Only ${u.available} left` })),
-      pieces: out.reduce((a: number, l: any) => a + l.qty, 0),
+      pieces: out.filter((l: any) => !l.isFree).reduce((a: number, l: any) => a + l.qty, 0),
+      bogo: priced.bogo ?? { applied: [], pending: [], savings: 0, skipped: [] },
     });
   });
+
+  // BOGO offer cards for the storefront. Public, read only; the cart engine does all the pricing.
+  const offerOut = (req: FastifyRequest, o: any) => { const slot = (x: any) => ({ ...x, image: x.image ? img(req, x.image) : '', name: niceName(x.name), size: niceSize(x.size) }); return { ...o, buy: o.buy.map(slot), free: o.free.map(slot), banner: o.bannerKey ? img(req, o.bannerKey) : '', thumb: o.thumbKey ? img(req, o.thumbKey) : '' }; };
+  app.get(`${P}/offers`, async (req, reply) => { const r = await real(app, req, 'GET', '/store/bogo'); if (ok(r)) r.json = (r.json.items ?? []).map((o: any) => offerOut(req, o)); return send(reply, r); });
+  app.get(`${P}/offers/:id`, async (req, reply) => { const r = await real(app, req, 'GET', `/store/bogo/${encodeURIComponent((req.params as any).id)}`); if (ok(r)) r.json = offerOut(req, r.json); return send(reply, r); });
 
   // Product photos from the private bucket. Only the images folder is served.
   const cache = new Map<string, Buffer>();

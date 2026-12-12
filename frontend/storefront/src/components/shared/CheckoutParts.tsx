@@ -87,9 +87,10 @@ export function Summary({ c }: { c: Checkout }) {
   const row = 'flex justify-between';
   return (
     <section aria-label="Order summary" className="flex flex-col gap-3">
+      {(p.bogo?.savings ?? 0) > 0 && <p className="rounded-lg bg-teal/10 p-2 text-sm font-semibold" data-testid="checkout-bogo">BOGO offer applied. You saved {formatPaise(p.bogo!.savings)}</p>}
       <ul className="divide-y divide-line">{p.lines.map((l) => (
-        <li key={l.variantId} className="flex gap-3 py-2 text-sm"><Photo src={l.image} alt="" width={48} height={64} className="h-16 w-12 rounded-lg object-cover" />
-          <div className="min-w-0 flex-1"><p className="font-medium">{l.name}</p><p className="text-xs text-muted">Size {l.size} · {l.color} · Qty {l.qty}</p>{l.message && <p role="alert" className="text-xs text-danger">{l.message}</p>}</div><strong>{formatPaise(l.lineTotal)}</strong></li>
+        <li key={`${l.variantId}${l.isFree ? '-free' : ''}`} className="flex gap-3 py-2 text-sm"><Photo src={l.image} alt="" width={48} height={64} className="h-16 w-12 rounded-lg object-cover" />
+          <div className="min-w-0 flex-1"><p className="font-medium">{l.name}{l.isFree && <b className="ml-1 text-teal">FREE</b>}</p><p className="text-xs text-muted">Size {l.size} · {l.color} · Qty {l.qty}</p>{l.message && <p role="alert" className="text-xs text-danger">{l.message}</p>}</div><strong>{formatPaise(l.lineTotal)}</strong></li>
       ))}</ul>
       <dl className="flex flex-col gap-1 text-sm">
         <div className={row}><dt>Subtotal</dt><dd>{formatPaise(p.subtotal)}</dd></div>

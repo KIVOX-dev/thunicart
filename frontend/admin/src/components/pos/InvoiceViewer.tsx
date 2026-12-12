@@ -3,7 +3,7 @@ import { BottomSheet, Button, Modal, Select } from '@thunikart/ui';
 import { InvoicePaper, pageCss } from '../../print/InvoicePaper';
 import { PRINT_SIZES_UI, type Invoice, type PrintSizeKey } from '../../features/pos/types';
 import { usePrint } from '../../features/pos/use-print';
-import { request } from '../../features/api/http';
+import { MOCK_MODE, request } from '../../features/api/http';
 
 /** The saved invoice, as printed. Print opens the browser dialog at the chosen paper size. Mobile can also download or share it. */
 export function InvoiceViewer({ invoice, onClose, sheet, title = 'Invoice' }: { invoice: Invoice | null; onClose: () => void; sheet?: boolean; title?: string }) {
@@ -13,7 +13,7 @@ export function InvoiceViewer({ invoice, onClose, sheet, title = 'Invoice' }: { 
   const Shell = sheet ? BottomSheet : Modal;
   const download = async () => {
     if (!invoice) return;
-    const html = (await request<string>('GET', `/pos/bills/${invoice.id}/print`, { text: true }).catch(() => null)) ?? '';
+    const html = (await request<string>('GET', MOCK_MODE ? `/pos/bills/${invoice.id}/print` : `/sales/invoices/${invoice.id}/print?format=html`, { text: true }).catch(() => null)) ?? '';
     const url = URL.createObjectURL(new Blob([html], { type: 'text/html' }));
     const a = document.createElement('a'); a.href = url; a.download = `${invoice.number}.html`; a.click(); URL.revokeObjectURL(url);
   };

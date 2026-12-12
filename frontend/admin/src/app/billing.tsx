@@ -1,7 +1,7 @@
 import { Suspense, type ComponentType, type LazyExoticComponent } from 'react';
 import { PasswordInput } from '../components/PasswordInput';
 import { Link, Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { Barcode, FileText, LogOut, Printer, Receipt, ScanLine, PauseCircle, WalletCards } from 'lucide-react';
+import { Barcode, FileText, HandCoins, LogOut, Printer, Receipt, ScanLine, PauseCircle, WalletCards } from 'lucide-react';
 import { ListSkeleton, Button } from '@thunikart/ui';
 import { Logo } from '../components/Logo';
 import { StatusPage } from '../components/StatusPage';
@@ -23,6 +23,7 @@ export const BILLING_ROUTES: BillingRoute[] = [
   { path: '/billing/bills', label: 'Bills and returns', icon: Receipt, perm: 'pos.view', desktop: view('desktop', 'sales', 'SalesDesktop'), mobile: view('mobile', 'sales', 'SalesMobile'), mobileNav: true },
   { path: '/billing/bills', tab: 'held', label: 'Held bills', icon: PauseCircle, perm: 'pos.view', desktop: view('desktop', 'sales', 'SalesDesktop'), mobile: view('mobile', 'sales', 'SalesMobile'), mobileNav: true },
   { path: '/billing/bills', tab: 'day', label: 'Day close', icon: WalletCards, perm: 'pos.create', desktop: view('desktop', 'sales', 'SalesDesktop'), mobile: view('mobile', 'sales', 'SalesMobile'), mobileNav: true },
+  { path: '/billing/dues', label: 'Customer dues', icon: HandCoins, perm: 'pos.view', desktop: view('desktop', 'dues', 'DuesDesktop'), mobile: view('mobile', 'dues', 'DuesMobile') },
   { path: '/billing/lookup', label: 'Item lookup', icon: Barcode, perm: 'items.view', desktop: view('desktop', 'stock', 'LookupDesktop'), mobile: view('mobile', 'stock', 'LookupMobile') },
   { path: '/billing/b2b', label: 'Counter invoice', icon: FileText, perm: 'pos.create', desktop: view('desktop', 'b2b', 'B2bDesktop'), mobile: view('mobile', 'b2b', 'B2bMobile'), deskOnly: true },
   { path: '/billing/print', label: 'Print settings', icon: Printer, perm: 'pos.view', desktop: view('desktop', 'print', 'PrintSettingsDesktop'), mobile: view('mobile', 'print', 'PrintSettingsMobile') },

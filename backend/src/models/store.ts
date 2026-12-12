@@ -22,7 +22,7 @@ export const Wishlist = defineModel('Wishlist', 'wishlists', {
 
 /** Guest carts live in MongoDB (identified by a cookie id), never in memory. */
 export const Cart = defineModel('Cart', 'carts', {
-  cookieId: { type: String }, customerId: { ...oid('Customer') }, items: [{ variantId: { ...oid('Variant') }, qty: Number, _id: false }], couponCode: { type: String, default: null },
+  cookieId: { type: String }, customerId: { ...oid('Customer') }, items: [{ variantId: { ...oid('Variant') }, qty: Number, _id: false }], couponCode: { type: String, default: null }, bogoChoices: { type: Object, default: {} },
   touchedAt: { type: Date, default: Date.now },
 }, [[{ cookieId: 1 }, { unique: true, partialFilterExpression: { cookieId: { $type: 'string' } } }], [{ customerId: 1 }, { unique: true, partialFilterExpression: { customerId: { $type: 'objectId' } } }], [{ touchedAt: 1 }, { expireAfterSeconds: 30 * 86400 }]]);
 
@@ -54,7 +54,8 @@ export const Order = defineModel('Order', 'online_orders', {
   customerId: { ...oid('Customer', true) },
   status: { type: String, enum: ['created', 'payment_pending', 'confirmed', 'packed', 'shipped', 'out_for_delivery', 'delivered', 'cancelled', 'return_requested', 'return_approved', 'returned', 'refunded'], default: 'created' },
   storeId: { ...oid('Store', true) },
-  lines: [{ variantId: { ...oid('Variant') }, itemCode: String, name: String, size: String, color: String, qty: Number, mrp: money, unitPrice: money, _id: false }],
+  lines: [{ variantId: { ...oid('Variant') }, itemCode: String, name: String, size: String, color: String, qty: Number, mrp: money, unitPrice: money, isFree: { type: Boolean, default: false }, bogoOfferId: { ...oid('BogoOffer') }, bogoOfferName: String, freeValue: money, _id: false }],
+  bogoSavings: money, bogoApplied: { type: Array, default: [] },
   address: { type: Object, default: {} },
   mobile: String,
   paymentMethod: { type: String, enum: ['online', 'cod', 'wallet'], default: 'online' },

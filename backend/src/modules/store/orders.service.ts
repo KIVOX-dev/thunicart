@@ -13,6 +13,7 @@ import type { AuthUser } from '../../middleware/auth';
 import type { AuditEntry } from '../../middleware/audit';
 import { availability, clearCart, notify, pincodeInfo, priceCart, sellableStores, setMobile, storeSettings, walletBalance } from './store.service';
 import { cancelInvoice, createInbound, createReturn } from '../sales/sales.service';
+import { recordUsage, reverseUsage } from '../bogo/bogo.apply';
 import { StockBalance } from '../../models';
 import { homeStateCodeOf } from './helpers';
 
@@ -37,7 +38,7 @@ async function systemUser(): Promise<AuthUser> {
 export const orderDto = (o: any, full = true) => ({
   id: String(o._id), orderNumber: o.orderNumber, status: o.status, createdAt: iso(o.createdAt)!, paymentMethod: o.paymentMethod, currency: 'INR' as const,
   lines: o.lines, subtotal: o.subtotal, couponDiscount: o.couponDiscount, coupon: o.coupon?.code ? { code: o.coupon.code, discount: o.coupon.discount } : null, shipping: o.shipping, codFee: o.codFee, total: o.total, walletUsed: o.walletUsed, payable: o.payable,
-  gstMode: o.gstMode, taxSplit: o.taxSplit ?? null, holdExpiresAt: iso(o.holdExpiresAt), invoiceNumber: o.invoiceNumber ?? null, customerId: String(o.customerId),
+  bogoSavings: o.bogoSavings ?? 0, bogoApplied: o.bogoApplied ?? [], gstMode: o.gstMode, taxSplit: o.taxSplit ?? null, holdExpiresAt: iso(o.holdExpiresAt), invoiceNumber: o.invoiceNumber ?? null, customerId: String(o.customerId),
   ...(full ? { address: o.address, mobile: o.mobile, timeline: (o.timeline ?? []).map((t: any) => ({ status: t.status, at: iso(t.at), by: t.by, note: t.note })), shipment: o.shipment ?? null, returnRequest: o.returnRequest ?? null, refund: o.refund ?? null, razorpayOrderId: o.razorpayOrderId ?? null, clientReportedPayment: o.clientReportedPayment ?? null } : {}),
 });
 
@@ -61,7 +62,7 @@ async function abandonOrder(id: string, note: string, by: string) {
   await withTransaction(async (session) => {
     const o: any = await Order.findOne({ _id: id, status: { $in: ['created', 'payment_pending'] } }).session(session);
     if (!o) return;
-    await releaseHold(o, session); await refundWallet(o, session, note); pushTimeline(o, 'cancelled', by, note);
+    await releaseHold(o, session); await refundWallet(o, session, note); await reverseUsage({ orderNumber: o.orderNumber }, 'Order abandoned', session); pushTimeline(o, 'cancelled', by, note);
     o.holdExpiresAt = null; await o.save({ session });
   });
 }
@@ -94,7 +95,8 @@ export async function checkoutStart(customerId: string, input: any, audit: Audit
 
   const home = await homeStateCodeOf();
   const supply = supplyFor(address.stateCode, home);
-  const priced = await priceCart(cart.items.map((i: any) => ({ variantId: String(i.variantId), qty: i.qty })), cart.couponCode ?? null, customerId, supply);
+  const priced = await priceCart(cart.items.map((i: any) => ({ variantId: String(i.variantId), qty: i.qty })), cart.couponCode ?? null, customerId, supply, { choices: cart.bogoChoices ?? {} });
+  if (priced.bogo.pending.length) throw businessRule(`Choose your free product for "${priced.bogo.pending[0]!.name}" in the cart before paying`, 'BOGO_CHOICE_REQUIRED', [{ path: 'bogo', message: 'Free product not chosen' }]);
   if (priced.unavailable.length) { const u = priced.unavailable[0]!; throw new AppError(409, 'INSUFFICIENT_STOCK', `${u.itemCode}: only ${u.available} left, you asked for ${u.wanted}`, priced.unavailable.map((x) => ({ path: `variantId:${x.variantId}`, message: `${x.available} available` }))); }
   const goods = priced.goodsTotal; const shippingCharge = (await pincodeInfo(address.pincode, goods)).shippingCharge;
   let codFee = 0;
@@ -118,12 +120,17 @@ export async function checkoutStart(customerId: string, input: any, audit: Audit
     }
     const [o] = await Order.create([{
       orderNumber, customerId, status: 'created', storeId, paymentMethod: method, mobile: input.mobile,
-      lines: priced.lines.map((l) => ({ variantId: l.variantId, itemCode: l.itemCode, name: l.name, size: l.size, color: l.color, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice })),
+      lines: priced.lines.map((l) => ({ variantId: l.variantId, itemCode: l.itemCode, name: l.name, size: l.size, color: l.color, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice, ...(l.isFree ? { isFree: true, bogoOfferId: l.bogoOfferId, bogoOfferName: l.bogoOfferName, freeValue: l.freeValue } : {}) })),
+      bogoSavings: priced.bogo.savings, bogoApplied: priced.bogo.applied,
       address: { name: address.name, phone: address.phone, line1: address.line1, line2: address.line2, city: address.city, state: address.state, stateCode: address.stateCode, pincode: address.pincode },
       coupon: priced.coupon ? { code: priced.coupon.code, discount: priced.couponDiscount } : undefined, subtotal: priced.subtotal, couponDiscount: priced.couponDiscount, shipping: shippingCharge, codFee, total, walletUsed: wallet, payable,
       gstMode: priced.gstMode, taxSplit: priced.taxSplit, holdExpiresAt: new Date(Date.now() + settings.holdMinutes * 60000),
       timeline: [{ status: 'created', at: new Date(), by: me?.email ?? 'customer', note: '' }],
     }], { session });
+    if (priced._bogo?.applications.length) {
+      const cv: any[] = await (await import('../../models')).Variant.find({ _id: { $in: priced.lines.map((l) => l.variantId) } }, { baseCost: 1 }).session(session).lean(); const cost = new Map(cv.map((v) => [String(v._id), v.baseCost ?? 0]));
+      await recordUsage({ session, channel: 'ONLINE', applications: priced._bogo.applications, variants: priced._bogo.variants, customerId, storeId, orderNumber, costOf: (v) => cost.get(v) ?? 0 });
+    }
     return String(o!._id);
   });
   audit({ entity: 'online_order', entityId: id, action: 'checkout_start', after: { orderNumber, total, wallet, payable, method } });
@@ -179,7 +186,7 @@ async function makeInvoice(o: any, sys: AuthUser, session: mongoose.ClientSessio
   if (o.payable > 0) tenders.push({ mode: o.paymentMethod === 'cod' ? 'cash' : 'razorpay', amount: o.payable, reference: o.razorpayPaymentId });
   const inv: any = await createInbound(sys, {
     orderNumber: o.orderNumber, storeId: String(o.storeId), customerId: String(o.customerId), customer: { name: o.address.name, mobile: o.mobile, stateCode: o.address.stateCode, address: [o.address.line1, o.address.city, o.address.pincode].join(', ') },
-    lines: o.lines.map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, unitPrice: l.unitPrice, discountAmount: 0 })), shippingCharge: o.shipping + o.codFee, tenders, shipTo: [o.address.line1, o.address.city, o.address.pincode].join(', '),
+    lines: o.lines.map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, unitPrice: l.unitPrice, discountAmount: 0, ...(l.isFree ? { isFree: true, bogoOfferId: l.bogoOfferId, bogoOfferName: l.bogoOfferName, freeValue: l.freeValue } : {}) })), shippingCharge: o.shipping + o.codFee, tenders, shipTo: [o.address.line1, o.address.city, o.address.pincode].join(', '),
     couponDiscount: o.couponDiscount, walletPrepaid: true,
   }, audit, session);
   o.invoiceId = inv.id; o.invoiceNumber = inv.invoiceNumber; void me;
@@ -261,7 +268,7 @@ export async function cancelOrder(id: string, by: string, note: string, audit: A
   if (!['created', 'payment_pending', 'confirmed', 'packed'].includes(o0.status)) throw businessRule(`An order that is ${o0.status.replace(/_/g, ' ')} cannot be cancelled`, 'ILLEGAL_TRANSITION');
   if (['created', 'payment_pending'].includes(o0.status) || (o0.paymentMethod === 'cod' && !o0.invoiceId)) {
     await withTransaction(async (session) => {
-      const o: any = await Order.findById(id).session(session); await releaseHold(o, session); await refundWallet(o, session, note);
+      const o: any = await Order.findById(id).session(session); await releaseHold(o, session); await refundWallet(o, session, note); await reverseUsage({ orderNumber: o.orderNumber }, 'Order cancelled', session);
       pushTimeline(o, 'cancelled', by, note); await o.save({ session });
     });
   } else {

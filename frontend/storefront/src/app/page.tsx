@@ -1,7 +1,8 @@
 import Link from 'next/link';
 import type { Metadata } from 'next';
 import { sget } from '@/lib/server-api';
-import type { HomeData } from '@/lib/types';
+import type { HomeData, Offer } from '@/lib/types';
+import { OffersGrid } from '@/components/shared/OffersList';
 import { HeroSlider } from '@/components/shared/HeroSlider';
 import { PillTabs } from '@/components/shared/PillTabs';
 import { TileRow } from '@/components/shared/TileRow';
@@ -19,6 +20,7 @@ const SOFT = ['bg-orange-100', 'bg-teal-100', 'bg-navy-100'];
 /** Home: hero, colour strip, category tiles, shop by size, trending, shop by occasion, new arrivals and the lookbook. */
 export default async function Home() {
   const h = await sget<HomeData>('/cms/home');
+  const offers = ((await sget<Offer[]>('/offers')) ?? []).slice(0, 3);
   const layout = h?.layout ?? ['strip', 'categories', 'sizes', 'trending', 'occasions', 'newArrivals', 'lookbook'].map((key) => ({ key, enabled: true, title: '' }));
   const title = (k: string) => layout.find((l) => l.key === k)?.title || DEFAULT_TITLES[k] || '';
   if (!h) return <p className="p-10 text-center text-sm">The store is not reachable right now. Please try again in a minute.</p>;
@@ -44,6 +46,12 @@ export default async function Home() {
       <section aria-label="Shop by size" className={wrap}>
         <h2 className={h2}>{title('sizes')}</h2>
         <ul className="flex flex-wrap gap-3">{sizes.map((s, n) => <li key={s}><Link href={`/c/all?size=${encodeURIComponent(s)}`} className={`tk-press flex h-14 min-w-14 items-center justify-center rounded-full px-5 text-base font-extrabold text-navy ring-2 ring-navy hover:bg-navy hover:text-white ${SOFT[n % 3]}`}>{s}</Link></li>)}</ul>
+      </section>
+    </>),
+    offers: !offers.length ? null : (<>
+      <section aria-label="Special offers" className={wrap}>
+        <div className="mb-5 flex items-end justify-between"><h2 className="text-2xl md:text-4xl">Special offers</h2><Link href="/offers" className="text-sm underline">View all</Link></div>
+        <OffersGrid offers={offers} />
       </section>
     </>),
     trending: !h.trending?.length ? null : (<>
@@ -72,6 +80,7 @@ export default async function Home() {
   return (
     <>
       <HeroSlider banners={h.banners.filter((b) => !isDrawnArt(b.desktopImage) && !isDrawnArt(b.mobileImage))} />
+      {parts.offers}
       {layout.filter((l) => l.enabled).map((l) => <div key={l.key} className="contents">{parts[l.key]}</div>)}
     </>
   );

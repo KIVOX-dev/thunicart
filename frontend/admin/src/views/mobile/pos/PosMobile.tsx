@@ -12,6 +12,7 @@ import { InvoiceViewer } from '../../../components/pos/InvoiceViewer';
 import { BillDiscount, PosTotals } from '../../../components/pos/PosTotals';
 import { SwipeRow } from '../../../components/pos/SwipeRow';
 import { TenderPanel } from '../../../components/pos/TenderPanel';
+import { BogoNotice, FreeLineCards } from '../../../components/pos/BogoBill';
 import { useCan } from '../../../features/auth/permissions';
 import { useSession } from '../../../features/auth/use-session';
 import { usePosScreen } from '../../../features/pos/use-pos-screen';
@@ -63,8 +64,10 @@ export function PosMobile() {
               </li>
             );
           })}
+          <FreeLineCards cart={cart} />
         </ul>
       )}
+      <BogoNotice cart={cart} />
       {cart.cart.lines.length > 0 && <div className="rounded border-2 border-navy-100 p-3"><PosTotals cart={cart} /><div className="mt-3"><BillDiscount cart={cart} big /></div></div>}
       {pv?.approvalNeeded && <Badge tone="warning" className="self-start">Discount above your limit. A manager must approve.</Badge>}
       {cart.previewError && <ErrorBanner message={cart.previewError.message} requestId={cart.previewError.requestId} />}

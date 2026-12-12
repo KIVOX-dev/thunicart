@@ -19,7 +19,9 @@ export const SalesBill = defineModel('SalesBill', 'sales_bills', {
     qty: Number, mrp: money, unitPrice: money, lineDiscount: money, billDiscountShare: money, gross: money, net: money, rate: { type: Number, default: null },
     taxable: money, cgst: money, sgst: money, igst: money, unitCostAtSale: money, returnedQty: { type: Number, default: 0 },
     discountInput: { type: Object, default: null },
+    isFree: { type: Boolean, default: false }, bogoOfferId: { ...oid('BogoOffer') }, bogoOfferName: String, freeValue: money,
   }],
+  bogo: { type: Object, default: null }, // offers applied: [{ offerId, name, freeQty, freeValue }] and the saving
   billDiscountInput: { type: Object, default: null },
   groups: { type: Array, default: [] },
   totals: { type: Object, default: {} },
@@ -27,6 +29,9 @@ export const SalesBill = defineModel('SalesBill', 'sales_bills', {
   grandTotal: { ...paise },
   tenders: [{ mode: String, amount: money, reference: String, _id: false }],
   creditDue: { ...paise },
+  /** Part of creditDue collected later through Payment collection. What is still owed is creditDue - duePaid. */
+  duePaid: { ...paise },
+  lastDuePaymentAt: { type: Date, default: null },
   dueDate: { type: Date, default: null },
   loyaltyEarned: { type: Number, default: 0 },
   loyaltyRedeemed: { type: Number, default: 0 },
@@ -62,7 +67,7 @@ export const SalesReturn = defineModel('SalesReturn', 'sales_returns', {
   customer: { type: Object, default: {} },
   reason: String, note: String,
   gstMode: { type: String, default: 'off' },
-  lines: [{ variantId: { ...oid('Variant') }, itemCode: String, description: String, hsn: String, qty: Number, unitPrice: money, net: money, rate: { type: Number, default: null }, taxable: money, cgst: money, sgst: money, igst: money, restockStoreId: { ...oid('Store') }, damaged: Boolean, _id: false }],
+  lines: [{ variantId: { ...oid('Variant') }, itemCode: String, description: String, hsn: String, qty: Number, unitPrice: money, net: money, rate: { type: Number, default: null }, taxable: money, cgst: money, sgst: money, igst: money, restockStoreId: { ...oid('Store') }, damaged: Boolean, isFree: { type: Boolean, default: false }, bogoOfferId: { ...oid('BogoOffer') }, _id: false }],
   totals: { type: Object, default: {} },
   refundTotal: money,
   refunds: [{ mode: String, amount: money, reference: String, _id: false }],

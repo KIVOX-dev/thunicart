@@ -15,7 +15,7 @@ export function usePosScreen(storageKey?: string) {
   const approval = useApproval((t) => { cart.setApprover(t); setApprovalOpen(false); });
 
   const err = cart.finalize.error instanceof ApiError ? cart.finalize.error : null;
-  const canPay = !!cart.preview && cart.preview.totals.grandTotal > 0 && cart.preview.payment.left === 0 && !cart.finalize.isPending;
+  const canPay = !!cart.preview && cart.preview.totals.grandTotal > 0 && (cart.preview.payment.left === 0 || (!!cart.cart.payLater && !!cart.cart.customer)) && !cart.finalize.isPending;
 
   /** A short message under the scan box. The counter shortcuts use it so a key press always shows what happened. */
   const say = (m: string) => { setNotice(m); setTimeout(() => setNotice((n) => (n === m ? null : n)), 4000); };
@@ -28,12 +28,13 @@ export function usePosScreen(storageKey?: string) {
     if (lines.some((l) => l.sizes?.length && !l.size)) { say('Choose the size sold for every item first.'); return null; }
     if (!cart.preview) { say('The bill is still being calculated. Try again in a moment.'); return null; }
     if (cart.preview.approvalNeeded && !cart.cart.approverToken) { setApprovalOpen(true); return null; }
-    if (!cart.cart.payments.length) {
+    const dueOk = !!cart.cart.payLater && !!cart.cart.customer;
+    if (!cart.cart.payments.length && !dueOk) {
       cart.addPayment('Cash', (cart.preview.totals.grandTotal / 100).toFixed(2));
       say('Cash for the full amount is added. Press F8 again to complete, or change the payment first.');
       return null;
     }
-    if (cart.preview.payment.left > 0) { say(`The payments do not cover the bill yet. ${(cart.preview.payment.left / 100).toFixed(2)} rupees left.`); return null; }
+    if (cart.preview.payment.left > 0 && !dueOk) { say(`The payments do not cover the bill yet. ${(cart.preview.payment.left / 100).toFixed(2)} rupees left.`); return null; }
     try { const inv = await cart.finalize.mutateAsync(extra); setInvoice(inv); return inv; } catch { return null; }
   };
   const holdBill = async (kind: 'hold' | 'draft' = 'hold') => {

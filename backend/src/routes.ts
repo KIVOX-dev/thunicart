@@ -13,10 +13,14 @@ import { uploadRoutes } from './modules/uploads/uploads.routes';
 import { purchaseRoutes } from './modules/purchase/purchase.routes';
 import { stockRoutes } from './modules/stock/stock.routes';
 import { salesRoutes } from './modules/sales/sales.routes';
+import { posScreenRoutes } from './modules/sales/pos.screens';
 import { creditMemoRoutes } from './modules/sales/creditMemo.routes';
 import { reportsRoutes } from './modules/reports/reports.routes';
 import { storeRoutes } from './modules/store/store.routes';
 import { adminRoutes } from './modules/admin/admin.routes';
+import { bogoRoutes } from './modules/bogo/bogo.routes';
+import { costingRoutes } from './modules/costing/costing.routes';
+import { duesRoutes } from './modules/dues/dues.routes';
 
 /** Every route in the API. Later phases append their module routes here. */
 export const allRoutes = [
@@ -34,9 +38,12 @@ export const allRoutes = [
   ...uploadRoutes,
   ...purchaseRoutes,
   ...stockRoutes,
-  ...salesRoutes,
+  ...salesRoutes, ...posScreenRoutes,
   ...creditMemoRoutes,
   ...reportsRoutes,
   ...storeRoutes,
   ...adminRoutes,
+  ...bogoRoutes,
+  ...costingRoutes,
+  ...duesRoutes,
 ];

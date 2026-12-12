@@ -11,3 +11,5 @@ export { ExpenseCategory, Expense, Receipt, PaymentVoucher, ExportJob } from './
 export { CustomerOtp, StoreSession, Address, Wishlist, Cart, Coupon, CouponUse, StoreSettings, Order, WebhookEvent, Banner, CmsPage, BlogPost } from './store';
 export { BackupRun, JobRun } from './ops';
 export { syncAllIndexes } from './indexes';
+export { BogoOffer, BogoUsage, BogoFreeMovement, BogoAuditLog, BogoCounter } from './bogo';
+export { StockCostEntry } from './costing';

@@ -15,11 +15,14 @@ export interface CmsPage { slug: string; title: string; body: string[]; updatedA
 export interface BlogPost { slug: string; title: string; excerpt: string; image: string; body: string[]; publishedAt: string }
 
 export interface CartLine { variantId: string; qty: number }
-export interface PricedLine { variantId: string; productId: string; slug: string; name: string; image: string; size: string; color: string; qty: number; mrp: number; price: number; lineTotal: number; stock: number; available: boolean; message: string | null }
+export interface PricedLine { variantId: string; productId: string; slug: string; name: string; image: string; size: string; color: string; qty: number; mrp: number; price: number; lineTotal: number; stock: number; available: boolean; message: string | null; isFree?: boolean; offerName?: string; originalPrice?: number }
 export interface CartPricing {
   lines: PricedLine[]; subtotal: number; discount: number; shipping: number; tax: number | null; walletUsed: number; total: number; coupon: { code: string; message: string } | null; couponError: string | null;
-  unavailable: Array<{ variantId: string; name: string; size: string; message: string }>; pieces: number;
+  unavailable: Array<{ variantId: string; name: string; size: string; message: string }>; pieces: number; bogo?: BogoSummary;
 }
+export interface BogoSummary { applied: Array<{ offerId: string; name: string; title?: string; purchasedValue: number; freeValue: number; freeItems: Array<{ variantId: string; qty: number; name?: string; originalPrice: number }> }>; pending: Array<{ offerId: string; name: string; options: Array<{ variantId: string; qty: number; name?: string; size?: string | null; price: number; image?: string | null }> }>; savings: number }
+export interface OfferSlot { variantId: string; slug: string; name: string; size: string; color: string; image: string; price: number; mrp: number; qty: number; inStock: boolean; originalPrice?: number }
+export interface Offer { id: string; code: string; name: string; title: string; description: string; badge: string; offerType: string; banner: string; thumb: string; scope: string; buyQty: number; buy: OfferSlot[]; free: OfferSlot[]; freeSelection: 'auto' | 'customer'; savings: number; minPurchaseAmount: number; validFrom: string; validTo: string; remaining: number | null; available: boolean }
 export interface Address { id: string; name: string; mobile: string; line1: string; line2: string; city: string; state: string; pincode: string; isDefault: boolean }
 export interface User { id: string; email: string; name: string; mobile: string; wallet: number; hasPassword?: boolean; profileComplete?: boolean }
 export interface WalletEntry { id: string; at: string; note: string; amount: number; balance: number }

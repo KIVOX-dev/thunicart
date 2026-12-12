@@ -3,13 +3,13 @@ import { useState } from 'react';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useShopId } from './use-shop';
 export { useShopId };
-import { api, ApiError, newIdempotencyKey } from '../api/http';
+import { api, ApiError, MOCK_MODE, newIdempotencyKey } from '../api/http';
 import { applyFieldIssues } from '../api/field-issues';
 import { rupeesToPaise } from '../api/money';
 import { customerDto, listEnvelope, type Customer } from '../catalog/types';
 import type { Cart } from './use-cart';
-import { apiBill } from './use-cart';
-import { billList, creditNoteDto, creditNoteList, heldDto, invoiceDto, returnPreviewDto, shiftDto, type Invoice, type ReturnPreview } from './types';
+import { apiBill, toInvoice } from './use-cart';
+import { billList, billSummary, creditNoteDto, creditNoteList, heldDto, invoiceDto, returnPreviewDto, shiftDto, type Invoice, type ReturnPreview } from './types';
 
 const refreshAll = (qc: ReturnType<typeof useQueryClient>, keys: string[]) => Promise.all(keys.map((k) => qc.invalidateQueries({ queryKey: [k] })));
 
@@ -24,7 +24,9 @@ export function useQuickCustomer(onDone: (c: Customer) => void) {
   const qc = useQueryClient();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [banner, setBanner] = useState<{ message: string; requestId?: string } | null>(null);
-  const m = useMutation({ mutationFn: async (v: { name: string; mobile: string }) => customerDto.parse(await api.post('/customers/quick', v, { idempotencyKey: newIdempotencyKey() })), onSuccess: () => qc.invalidateQueries({ queryKey: ['customers'] }) });
+  const m = useMutation({ mutationFn: async (v: { name: string; mobile: string }) => customerDto.parse(MOCK_MODE
+    ? await api.post('/customers/quick', v, { idempotencyKey: newIdempotencyKey() })
+    : await api.post('/customers', { accountGroup: 'Retail Walk-in', name: v.name, mobile: v.mobile, stateCode: '33' }, { idempotencyKey: newIdempotencyKey() })), onSuccess: () => qc.invalidateQueries({ queryKey: ['customers'] }) });
   return {
     errors, banner, saving: m.isPending,
     submit: async (v: { name: string; mobile: string }) => { setErrors({}); setBanner(null); try { onDone(await m.mutateAsync(v)); } catch (e) { const r = applyFieldIssues(e); setErrors(r.errors); setBanner(r.banner); } },
@@ -70,6 +72,17 @@ export function useShiftActions(onError: (m: string) => void) {
   };
 }
 
+const TENDER_LABEL: Record<string, string> = { cash: 'Cash', upi: 'UPI', card: 'Card', wallet: 'Wallet', bank_transfer: 'Bank Transfer', credit: 'Credit', credit_note: 'Credit note', razorpay: 'Online' };
+/** One row of the bills list from a bill the live API returns. */
+function toSummary(b: any) {
+  const d = new Date(b.finalizedAt ?? b.createdAt);
+  return billSummary.parse({
+    id: b.id, number: b.invoiceNumber ?? '', date: d.toLocaleDateString('en-CA'), time: d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }),
+    customerName: b.customer?.name ?? 'Walk-in Customer', total: b.grandTotal, pieces: (b.lines ?? []).reduce((a: number, l: any) => a + l.qty, 0),
+    tenders: [...new Set((b.tenders ?? []).map((t: any) => TENDER_LABEL[t.mode] ?? t.mode))].join(' + '), channel: b.channel,
+  });
+}
+
 /* Held and draft bills */
 export function useHeld() { return useQuery({ queryKey: ['held'], queryFn: async () => (await api.get<unknown[]>('/pos/held')).map((h) => heldDto.parse(h)) }); }
 export function useHold(cart: Cart) {
@@ -79,6 +92,8 @@ export function useHold(cart: Cart) {
     mutationFn: async (_v: { kind?: 'hold' | 'draft'; name?: string } = {}) => {
       if (!shop.data) throw new Error('No store is selected yet.');
       const bill = await api.post<{ id: string }>('/pos/bills', { ...apiBill(cart.cart, shop.data), hold: true });
+      // Holding a resumed bill again replaces the earlier held copy.
+      if (cart.cart.heldId) await api.delete(`/pos/held/${cart.cart.heldId}`).catch(() => undefined);
       return { id: bill.id, name: `at ${new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })}` };
     },
     onSuccess: () => refreshAll(qc, ['held']),
@@ -90,12 +105,23 @@ export function useDeleteHeld() { const qc = useQueryClient(); return useMutatio
 export function useBills(q: string) {
   return useInfiniteQuery({
     queryKey: ['bills', q], initialPageParam: 1,
-    queryFn: async ({ pageParam }) => billList.parse(await api.get('/pos/bills', { q, page: pageParam, pageSize: 20 })),
+    queryFn: async ({ pageParam }) => {
+      const raw = await api.get<any>('/pos/bills', { q, page: pageParam, pageSize: 20, ...(MOCK_MODE ? {} : { invoiceStatus: 'finalized' }) });
+      return billList.parse(MOCK_MODE ? raw : { ...raw, items: raw.items.map(toSummary) });
+    },
     getNextPageParam: (l) => l.nextPage ?? undefined,
   });
 }
-export const fetchBill = async (id: string): Promise<Invoice> => invoiceDto.parse(await api.get(`/pos/bills/${id}`));
-export const fetchBillByNumber = async (number: string): Promise<Invoice> => invoiceDto.parse(await api.get('/pos/bills/by-number', { number }));
+/** The demo data is already in the screen's shape; the live API sends its bill document. */
+const asInvoice = (b: unknown): Invoice => (MOCK_MODE ? invoiceDto.parse(b) : toInvoice(b));
+export const fetchBill = async (id: string): Promise<Invoice> => asInvoice(await api.get(`/pos/bills/${id}`));
+export const fetchBillByNumber = async (number: string): Promise<Invoice> => {
+  if (MOCK_MODE) return asInvoice(await api.get('/pos/bills/by-number', { number }));
+  const found = await api.get<{ items: any[] }>('/pos/bills', { q: number, invoiceStatus: 'finalized', pageSize: 5 });
+  const hit = found.items.find((b) => String(b.invoiceNumber).toLowerCase() === number.toLowerCase());
+  if (!hit) throw new ApiError(404, 'NOT_FOUND', 'No bill with that number');
+  return asInvoice(hit);
+};
 export function useCreditNotes() {
   return useInfiniteQuery({
     queryKey: ['credit-notes'], initialPageParam: 1,
@@ -131,6 +157,6 @@ export function useReturnFlow(invoice: Invoice | null) {
     qtys, setQty: (i: number, q: number) => setQtys((s) => ({ ...s, [i]: q })), reason, setReason, refundMode, setRefundMode, exchange, collect, setCollect, preview, errors, banner, saving: submit.isPending, lines, bodyKey, refresh,
     addExchange: (item: { name: string; variants: Array<{ id: string; size: string }> }, variantId?: string) => setExchange((s) => { const v = (variantId ? item.variants.find((x) => x.id === variantId) : item.variants[0])!; return s.some((e) => e.variantId === v.id) ? s.map((e) => (e.variantId === v.id ? { ...e, qty: e.qty + 1 } : e)) : [...s, { variantId: v.id, name: item.name, size: v.size, qty: 1 }]; }),
     removeExchange: (variantId: string) => setExchange((s) => s.filter((e) => e.variantId !== variantId)),
-    confirm: async () => { setBanner(null); try { const r = await submit.mutateAsync(); return { creditNote: creditNoteDto.parse(r.creditNote), exchangeInvoice: r.exchangeInvoice ? invoiceDto.parse(r.exchangeInvoice) : null }; } catch (e) { const r = applyFieldIssues(e); setErrors(r.errors); setBanner(r.banner); return null; } },
+    confirm: async () => { setBanner(null); try { const r = await submit.mutateAsync(); return { creditNote: creditNoteDto.parse(r.creditNote), exchangeInvoice: r.exchangeInvoice ? asInvoice(r.exchangeInvoice) : null }; } catch (e) { const r = applyFieldIssues(e); setErrors(r.errors); setBanner(r.banner); return null; } },
   };
 }

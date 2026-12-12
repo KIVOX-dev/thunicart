@@ -1,5 +1,5 @@
 import { storage } from '../../adapters/storage';
-import { Brand, Category, Customer, ImportBatch, ImportEffect, ImportMapping, Item, LoyaltyLedger, ReviewItem, StockBalance, StockLedger, Store, Variant, Vendor } from '../../models';
+import { Brand, Category, Customer, ImportBatch, ImportEffect, ImportMapping, Item, LoyaltyLedger, ReviewItem, StockBalance, StockCostEntry, StockLedger, Store, Variant, Vendor } from '../../models';
 import { AppError, badRequest, businessRule, forbidden, notFound } from '../../lib/errors';
 import { readSheetRows, readWorkbook, type SheetMeta } from '../../lib/excel/read';
 import { withTransaction } from '../../lib/transaction';
@@ -313,7 +313,7 @@ function commitResponse(b: any, done: boolean) {
 }
 
 // ---------- rollback ----------
-const MODELS: Record<string, any> = { variants: Variant, items: Item, stock_ledger: StockLedger, stock_balances: StockBalance, categories: Category, brands: Brand, vendors: Vendor, customers: Customer, loyalty_ledger: LoyaltyLedger };
+const MODELS: Record<string, any> = { variants: Variant, items: Item, stock_ledger: StockLedger, stock_balances: StockBalance, categories: Category, brands: Brand, vendors: Vendor, customers: Customer, loyalty_ledger: LoyaltyLedger, stock_cost_entries: StockCostEntry };
 
 /**
  * Removes everything a batch created and puts back what it changed. Blocked once any of the imported items has
@@ -349,7 +349,7 @@ export async function rollbackImport(id: string, user: AuthUser, audit: Audit) {
       await M.updateOne({ _id: e.docId }, { $set: e.before ?? {} }, s); reverted++;
     }
     if (children.length) removed.variants += (await Variant.deleteMany({ _id: { $in: children.map((c) => c._id) } }, s)).deletedCount;
-    for (const c of ['stock_ledger', 'stock_balances', 'loyalty_ledger', 'variants', 'items', 'vendors', 'customers']) {
+    for (const c of ['stock_cost_entries', 'stock_ledger', 'stock_balances', 'loyalty_ledger', 'variants', 'items', 'vendors', 'customers']) {
       const ids = created(c); if (!ids.length) continue;
       const r = await MODELS[c].deleteMany({ _id: { $in: ids } }, s);
       if (c === 'variants') removed.variants += r.deletedCount; else if (c === 'items') removed.items += r.deletedCount; else if (c === 'stock_ledger') removed.ledgerRows += r.deletedCount; else removed.others += r.deletedCount;

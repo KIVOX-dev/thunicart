@@ -19,17 +19,21 @@ export const customerSnapshotInput = z.object({
   name: z.string().trim().max(120).default('Walk-in Customer'), mobile: z.string().trim().max(15).default(''), address: z.string().trim().max(200).default(''),
   stateCode: z.string().regex(/^\d{2}$/).optional(), gstin: z.string().trim().toUpperCase().max(15).default(''),
 });
+/** BOGO hand controls: offers the cashier removed (needs approval) and the free product chosen where the offer lets the customer pick. The server still decides everything else. */
+export const bogoInput = z.object({ excluded: z.array(objectId).max(20).optional(), choices: z.record(z.string(), objectId).optional() });
 export const posBillBody = z.object({
   channel: z.enum(['POS', 'CNT']).default('POS'), storeId: objectId, customerId: objectId.optional(), customer: customerSnapshotInput.optional(),
   lines: z.array(saleLineBody).min(1).max(200), billDiscount: discountInput.optional(), hold: z.boolean().default(false), notes: z.string().trim().max(300).default(''),
-  dueDate: z.string().datetime().optional(),
+  dueDate: z.string().datetime().optional(), bogo: bogoInput.optional(),
 });
 export const posBillUpdateBody = patchOf(posBillBody);
 export const approvalBody = z.object({ pin: z.string().min(4).max(20) });
 export const finalizeBody = z.object({
-  tenders: z.array(tenderBody).min(1).max(6), approval: approvalBody.optional(),
+  tenders: z.array(tenderBody).max(6), approval: approvalBody.optional(),
+  /** Customer pays part now and owes the rest. Needs an identified customer; the unpaid part is saved as a due on the invoice. */
+  allowDue: z.boolean().optional(), dueDate: z.string().datetime().optional(),
   /** Loyalty points to redeem (counts as a discount line). Needs loyalty rules switched on in Settings. */
-  redeemPoints: z.number().int().min(0).optional(),
+  redeemPoints: z.number().int().min(0).optional(), bogo: bogoInput.optional(),
 });
 export const b2bInvoiceBody = posBillBody.omit({ hold: true, channel: true }).extend({ customerId: objectId, tenders: z.array(tenderBody).max(6).default([]), approval: approvalBody.optional(), dueDate: z.string().datetime().optional() });
 export const shiftOpenBody = z.object({ storeId: objectId, openingCash: money });
@@ -38,7 +42,7 @@ export const invoiceQuery = z.object({ channel: z.enum(['POS', 'ECM', 'CNT']).op
 export const printQuery = z.object({ size: z.enum(PRINT_SIZES).default('4x6'), format: z.enum(['pdf', 'html']).default('pdf') });
 export const salesReturnBody = z.object({
   invoiceId: objectId.optional(), invoiceNumber: z.string().trim().optional(),
-  lines: z.array(z.object({ variantId: objectId, qty: z.number().int().min(1) })).min(1),
+  lines: z.array(z.object({ variantId: objectId, qty: z.number().int().min(1), isFree: z.boolean().optional() })).min(1),
   reason: z.enum(['size', 'defect', 'wrong_item', 'other']), note: z.string().trim().max(300).default(''),
   refundTo: z.enum(['original', 'wallet']).default('original'),
   /** Exchange: the new items. A new bill is made, linked to this return; the difference is collected or refunded. */

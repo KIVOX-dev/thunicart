@@ -5,6 +5,7 @@ import { formatPaise } from '@/lib/format';
 import { Icon } from './Icon';
 import { useCart } from './cart-context';
 import { Photo } from '@/components/shared/Photo';
+import { BogoSummaryBox, FreeLineRow, MoreOffersLink } from './BogoParts';
 
 /** The bag page: lines as the API priced them, a coupon box, and the totals. */
 export function CartView() {
@@ -20,7 +21,7 @@ export function CartView() {
       {p && p.unavailable.length > 0 && <div role="alert" className="mb-4 rounded-lg border-2 border-danger bg-danger-bg p-3 text-sm" data-testid="unavailable"><strong>Some items are not available any more.</strong><ul className="mt-2 flex flex-col gap-2">{p.unavailable.map((g) => <li key={g.variantId} className="flex items-center justify-between gap-2"><span>{g.name} (size {g.size}): {g.message}</span><button type="button" onClick={() => cart.remove(g.variantId)} className="min-h-11 rounded-full font-semibold tk-press hover:bg-navy hover:text-white border-2 border-navy px-3 text-xs">Remove</button></li>)}</ul></div>}
       <div className="grid gap-8 md:grid-cols-[1fr_22rem]">
         <ul className="divide-y divide-line" aria-label="Items in your bag">
-          {(p?.lines ?? []).map((l) => (
+          {(p?.lines ?? []).map((l) => l.isFree ? <FreeLineRow key={`free-${l.variantId}-${l.offerName}`} l={l} /> : (
             <li key={l.variantId} className="flex gap-4 py-4">
               
               <Photo src={l.image} alt="" width={88} height={117} className="h-28 w-[84px] rounded-lg object-cover" />
@@ -38,6 +39,7 @@ export function CartView() {
           ))}
         </ul>
         <aside className="h-fit rounded-xl border-2 border-navy-100 p-5" aria-label="Order totals">
+          <BogoSummaryBox />
           <form onSubmit={(e) => { e.preventDefault(); cart.setCoupon(code.trim()); }} className="mb-4 flex flex-col gap-1" aria-label="Coupon">
             <label htmlFor="coupon" className="text-xs font-medium">Coupon code</label>
             <div className="flex gap-2"><input id="coupon" value={code} onChange={(e) => setCode(e.target.value)} className="min-h-12 w-full rounded-md border-2 border-navy-100 px-4 text-base focus:border-teal focus:outline-none" placeholder="For example SAVE10" /><button type="submit" className="min-h-12 shrink-0 rounded-full font-semibold tk-press hover:bg-navy hover:text-white border-2 border-navy px-4 text-sm">Apply</button></div>
@@ -54,6 +56,7 @@ export function CartView() {
           )}
           <Link href="/checkout" aria-disabled={blocked} className={`mt-5 flex min-h-12 items-center justify-center rounded-sm bg-orange text-sm font-semibold uppercase tracking-wider text-navy hover:bg-navy hover:text-white ${blocked ? 'pointer-events-none opacity-50' : ''}`}>Checkout</Link>
           <p className="mt-2 text-center text-xs text-muted">Free shipping above ₹999</p>
+          <MoreOffersLink />
         </aside>
       </div>
     </div>

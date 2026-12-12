@@ -15,6 +15,7 @@ const writeCookie = (lines: CartLine[]) => { document.cookie = `${COOKIE}=${enco
 interface Ctx {
   lines: CartLine[]; pricing: CartPricing | null; loading: boolean; count: number; ready: boolean;
   coupon: string; setCoupon: (c: string) => void; useWallet: boolean; setUseWallet: (v: boolean) => void;
+  bogoChoices: Record<string, string>; chooseFree: (offerId: string, variantId: string) => void; addMany: (items: CartLine[]) => void;
   add: (variantId: string, qty?: number) => void; setQty: (variantId: string, qty: number) => void; remove: (variantId: string) => void; clear: () => void;
   drawerOpen: boolean; setDrawerOpen: (v: boolean) => void;
 }
@@ -30,6 +31,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   const [coupon, setCoupon] = useState('');
   const [useWallet, setUseWallet] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [bogoChoices, setBogoChoices] = useState<Record<string, string>>({});
   const seq = useRef(0);
 
   useEffect(() => { setLines(readCookie()); setReady(true); }, []);
@@ -41,17 +43,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
     const id = ++seq.current;
     setLoading(true);
     const t = setTimeout(async () => {
-      try { const p = await capi<CartPricing>('POST', '/cart/price', { lines, coupon: coupon || null, useWallet }); if (id === seq.current) setPricing(p); } catch { /* keep the last prices */ } finally { if (id === seq.current) setLoading(false); }
+      try { const p = await capi<CartPricing>('POST', '/cart/price', { lines, coupon: coupon || null, useWallet, bogoChoices }); if (id === seq.current) setPricing(p); } catch { /* keep the last prices */ } finally { if (id === seq.current) setLoading(false); }
     }, 120);
     return () => clearTimeout(t);
-  }, [lines, coupon, useWallet, ready]);
+  }, [lines, coupon, useWallet, bogoChoices, ready]);
 
   const value = useMemo<Ctx>(() => ({
     lines, pricing, loading, ready, count: lines.reduce((a, l) => a + l.qty, 0), coupon, setCoupon, useWallet, setUseWallet, drawerOpen, setDrawerOpen,
+    bogoChoices, chooseFree: (offerId, variantId) => setBogoChoices((c) => ({ ...c, [offerId]: variantId })),
+    addMany: (items) => { commit((l) => items.reduce((acc, it) => (acc.some((x) => x.variantId === it.variantId) ? acc.map((x) => (x.variantId === it.variantId ? { ...x, qty: x.qty + it.qty } : x)) : [...acc, it]), l)); setDrawerOpen(true); },
     add: (variantId, qty = 1) => { commit((l) => (l.some((x) => x.variantId === variantId) ? l.map((x) => (x.variantId === variantId ? { ...x, qty: x.qty + qty } : x)) : [...l, { variantId, qty }])); setDrawerOpen(true); },
     setQty: (variantId, qty) => commit((l) => (qty < 1 ? l.filter((x) => x.variantId !== variantId) : l.map((x) => (x.variantId === variantId ? { ...x, qty } : x)))),
     remove: (variantId) => commit((l) => l.filter((x) => x.variantId !== variantId)),
     clear: () => { commit(() => []); setCoupon(''); setUseWallet(false); },
-  }), [lines, pricing, loading, ready, coupon, useWallet, drawerOpen, commit]);
+  }), [lines, pricing, loading, ready, coupon, useWallet, bogoChoices, drawerOpen, commit]);
   return <CartCtx.Provider value={value}>{children}</CartCtx.Provider>;
 }

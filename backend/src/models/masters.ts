@@ -108,7 +108,7 @@ export const StockLedger = defineModel('StockLedger', 'stock_ledger', {
   storeId: { ...oid('Store', true) },
   type: {
     type: String, required: true,
-    enum: ['OPENING', 'GRN', 'PURCHASE_RETURN', 'SALE', 'SALE_RETURN', 'ONLINE_ORDER_RESERVE', 'ONLINE_ORDER_RELEASE', 'TRANSFER_OUT', 'TRANSFER_IN', 'ADJUSTMENT', 'AUDIT'],
+    enum: ['OPENING', 'GRN', 'PURCHASE_RETURN', 'SALE', 'PROMO_ISSUE', 'SALE_RETURN', 'ONLINE_ORDER_RESERVE', 'ONLINE_ORDER_RELEASE', 'TRANSFER_OUT', 'TRANSFER_IN', 'ADJUSTMENT', 'AUDIT'],
   },
   qty: { type: Number, required: true }, // signed change in on hand (reserve rows change reserved)
   unitCost: { ...paise },

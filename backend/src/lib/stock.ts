@@ -3,7 +3,7 @@ import { AppSettings, StockBalance, StockLedger, Variant } from '../models';
 import { AppError } from './errors';
 import { divRoundHalfUp } from './money';
 
-export const ON_HAND_TYPES = ['OPENING', 'GRN', 'PURCHASE_RETURN', 'SALE', 'SALE_RETURN', 'TRANSFER_OUT', 'TRANSFER_IN', 'ADJUSTMENT', 'AUDIT'] as const;
+export const ON_HAND_TYPES = ['OPENING', 'GRN', 'PURCHASE_RETURN', 'SALE', 'PROMO_ISSUE', 'SALE_RETURN', 'TRANSFER_OUT', 'TRANSFER_IN', 'ADJUSTMENT', 'AUDIT'] as const;
 export type OnHandType = (typeof ON_HAND_TYPES)[number];
 
 export interface StockEntry {

@@ -1,6 +1,6 @@
 import { lazy, type ComponentType, type LazyExoticComponent } from 'react';
 import {
-  Activity, ArrowLeftRight, LayoutDashboard, BarChart3, Boxes, Building2, ClipboardCheck, Hash, Home, Percent, FileSpreadsheet, ListChecks, Barcode, Landmark, ScanLine, Settings, ShoppingBag, Store, Tag, Truck, Undo2, UserCog, Users, Wallet,
+  Gift, Activity, ArrowLeftRight, LayoutDashboard, BarChart3, Boxes, Building2, ClipboardCheck, Hash, Home, Percent, FileSpreadsheet, ListChecks, Barcode, Landmark, ScanLine, Settings, ShoppingBag, Store, Tag, Truck, Undo2, UserCog, Users, Wallet,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -42,6 +42,8 @@ export const MODULES_REGISTRY: AppModule[] = [
   { key: 'po-edit', path: '/purchase/orders/:id', label: 'Purchase order', group: 'Stock', icon: ShoppingBag, perm: 'purchase.view', hidden: true, desktop: view('desktop', 'purchase', 'PoFormDesktop'), mobile: view('mobile', 'purchase', 'PoFormMobile') },
   { key: 'grn', path: '/purchase/grn/:id', label: 'Receive goods', group: 'Stock', icon: ShoppingBag, perm: 'purchase.view', hidden: true, desktop: view('desktop', 'purchase', 'GrnReceiveDesktop'), mobile: view('mobile', 'purchase', 'GrnReceiveMobile') },
   { key: 'stock', path: '/stock', label: 'Stock levels', group: 'Stock', icon: Boxes, perm: 'stock.view', desktop: view('desktop', 'stock', 'StockDesktop'), mobile: view('mobile', 'stock', 'StockMobile') },
+  { key: 'costing', path: '/stock/costing', label: 'Stock costing', group: 'Stock', icon: Percent, perm: 'stock.view', desktop: view('desktop', 'costing', 'CostingDesktop'), mobile: view('mobile', 'costing', 'CostingMobile') },
+  { key: 'dues', path: '/dues', label: 'Customer dues', group: 'Accounts', icon: Landmark, perm: 'pos.view', desktop: view('desktop', 'dues', 'DuesDesktop'), mobile: view('mobile', 'dues', 'DuesMobile') },
   { key: 'audits', path: '/stock/audits', label: 'Stock audit', group: 'Stock', icon: ClipboardCheck, perm: 'stock.view', tab: 'stock', desktop: view('desktop', 'audits', 'AuditsDesktop'), mobile: view('mobile', 'audits', 'AuditsMobile') },
   { key: 'audit-count', path: '/stock/audits/:id', label: 'Stock count', group: 'Stock', icon: ClipboardCheck, perm: 'stock.view', hidden: true, desktop: view('desktop', 'audits', 'AuditCountDesktop'), mobile: view('mobile', 'audits', 'AuditCountMobile') },
   { key: 'returns', path: '/returns', label: 'Return transfers', group: 'Stock', icon: Undo2, perm: 'stock.view', desktop: view('desktop', 'transfers', 'ReturnsDesktop'), mobile: view('mobile', 'transfers', 'ReturnsMobile') },
@@ -56,6 +58,7 @@ export const MODULES_REGISTRY: AppModule[] = [
   { key: 'users', path: '/settings/users', label: 'Users, roles and permissions', group: 'Settings', icon: UserCog, perm: 'users.view', desktop: view('desktop', 'users', 'UsersDesktop'), mobile: view('mobile', 'users', 'UsersMobile') },
   { key: 'number-series', path: '/settings/number-series', label: 'Number series', group: 'Settings', icon: Hash, perm: 'settings.view', desktop: view('desktop', 'settings', 'NumberSeriesDesktop'), mobile: view('mobile', 'settings', 'NumberSeriesMobile') },
   { key: 'activity', path: '/settings/activity', label: 'Activity log and tracking', group: 'Settings', icon: Activity, perm: 'settings.view', desktop: view('desktop', 'activity', 'ActivityDesktop'), mobile: view('mobile', 'activity', 'ActivityMobile') },
+  { key: 'bogo', path: '/bogo', label: 'BOGO Offers', group: 'Online store', icon: Gift, perm: 'bogo.view', desktop: view('desktop', 'bogo', 'BogoDesktop'), mobile: view('mobile', 'bogo', 'BogoMobile') },
   { key: 'profile', path: '/profile', label: 'My profile', group: 'Account', icon: Settings, desktop: view('desktop', 'profile', 'ProfileDesktop'), mobile: view('mobile', 'profile', 'ProfileMobile') },
 ];
 
@@ -82,6 +85,7 @@ export const MENU: MenuEntry[] = [
   { key: 'purchase', label: 'Purchase and payment', path: '/purchase', icon: ShoppingBag, perm: 'purchase.view', match: ['/purchase'] },
   { key: 'store', label: 'Online store', path: '/store', icon: Store, perm: ['orders.view', 'cms.view'], match: ['/store'] },
   { key: 'accounts', label: 'Accounts (cashflow)', path: '/accounts', icon: Wallet, perm: 'accounts.view', match: ['/accounts'] },
+  { key: 'bogo', label: 'BOGO Offers', path: '/bogo', icon: Gift, perm: 'bogo.view', match: ['/bogo'] },
   { key: 'business-profile', label: 'Business profile', path: '/settings/business-profile', icon: Building2, perm: 'settings.view', match: ['/settings/business-profile', '/settings/hsn'] },
   { key: 'users', label: 'Users', path: '/settings/users', icon: UserCog, perm: 'users.view', match: ['/settings/users'] },
   { key: 'number-series', label: 'Number series', path: '/settings/number-series', icon: Hash, perm: 'settings.view', match: ['/settings/number-series'] },

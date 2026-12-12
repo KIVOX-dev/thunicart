@@ -12,6 +12,7 @@ import { DayOpen } from '../../../components/pos/DayOpen';
 import { InvoiceViewer } from '../../../components/pos/InvoiceViewer';
 import { BillDiscount, PosTotals } from '../../../components/pos/PosTotals';
 import { TenderPanel } from '../../../components/pos/TenderPanel';
+import { BogoNotice, FreeLineRows } from '../../../components/pos/BogoBill';
 import { useCan } from '../../../features/auth/permissions';
 import { usePrint } from '../../../features/pos/use-print';
 import { usePosScreen } from '../../../features/pos/use-pos-screen';
@@ -85,6 +86,7 @@ export function PosDesktop() {
                     </Tr>
                   );
                 })}
+                <FreeLineRows cart={cart} />
               </TBody>
             </Table>
           )}
@@ -97,6 +99,7 @@ export function PosDesktop() {
           <span className="flex gap-1"><Button size="sm" onClick={() => setCustOpen(true)}>{cart.cart.customer ? 'Change' : 'Add customer'}</Button>{cart.cart.customer && <Button size="sm" variant="ghost" onClick={() => cart.setCustomer(null)}>Remove</Button>}</span>
         </div>
         {!cart.cart.customer && <MobileCapture onPick={(c) => cart.setCustomer(c)} onWalkIn={cart.setWalkIn} />}
+        <BogoNotice cart={cart} />
         <PosTotals cart={cart} />
         <BillDiscount cart={cart} />
         {pv?.approvalNeeded && <Badge tone="warning">Discount above your limit. A manager must approve.</Badge>}

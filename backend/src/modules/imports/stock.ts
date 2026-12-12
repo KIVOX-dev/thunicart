@@ -5,6 +5,8 @@ import { checkHsn, normalizeHsn } from '../../lib/hsn';
 import { isBlankWord, parseSizes } from '../../lib/sizes';
 import { rupeesToPaise } from '../../lib/money';
 import { slugify } from '../../lib/crud';
+import { calcCostLine, GST_RATES, validateCostLine, type Charge, type CostLine } from '../../lib/landedCost';
+import { StockCostEntry } from '../../models';
 
 /** Reasons that need a human decision. Computed from data, so fixing the data clears them. */
 export const DATA_REASONS = ['MISSING_SIZE', 'MISSING_CATEGORY', 'MISSING_BRAND', 'MISSING_MODEL', 'MISSING_HSN', 'INVALID_HSN', 'MULTI_SIZE', 'ODD_SIZE', 'NO_PRICE'] as const;
@@ -19,6 +21,8 @@ export interface StockRow {
   attributes: Record<string, string>;
   /** The sheet gave no code, so one is generated. Until the import is saved the code is a placeholder "(auto-<row>)". */
   autoCode: boolean;
+  /** Set when the sheet has GST, discount or charge columns: how the cost was worked out. baseCost is then the landed unit cost. */
+  costing?: { unitPrice: number; gstRate: number; gstRecoverable: boolean; discountPercent: number; discountAmount: number; charges: Charge[]; result: CostLine };
 }
 export interface RowIssue { row: number; code: string | null; message: string }
 export interface Prepared {
@@ -93,6 +97,30 @@ export function prepareStockRows(raw: SheetRow[], mapping: Record<string, string
     if (qty > 0 && baseCost === 0) flags.push('NO_COST');
     if (!autoCode && (code.length < 3 || /\s/.test(code))) flags.push('ODD_CODE');
 
+    // GST, discount and miscellaneous charges: validated here so a bad row is reported with its row number, then folded into one landed unit cost
+    let costing: StockRow['costing'];
+    let landed = baseCost; let rowBad = false;
+    if (['gstRate', 'gstRecoverable', 'discountPercent', 'discountAmount', 'transportCharges', 'packingCharges', 'loadingCharges', 'otherCharges', 'totalCharges'].some((k) => mapping[k as string])) {
+      const rawGst = str(get(r, 'gstRate')).replace('%', ''); const gstRate = rawGst === '' ? 0 : Number(rawGst);
+      const dPct = str(get(r, 'discountPercent')).replace('%', '') === '' ? 0 : Number(str(get(r, 'discountPercent')).replace('%', '')); const dAmt = money(get(r, 'discountAmount'));
+      const parts: Array<[Charge['kind'], number]> = [['transport', money(get(r, 'transportCharges'))], ['packing', money(get(r, 'packingCharges'))], ['loading', money(get(r, 'loadingCharges'))], ['other', money(get(r, 'otherCharges'))]];
+      const listed = parts.reduce((a, [, n]) => a + (Number.isNaN(n) ? 0 : n), 0); const total = money(get(r, 'totalCharges'));
+      const recRaw = str(get(r, 'gstRecoverable')).toLowerCase(); const recoverable = !['no', 'n', 'false', '0'].includes(recRaw);
+      const bad = (m: string) => { errors.push({ row: r.row, code, message: m }); rowBad = true; };
+      if (Number.isNaN(gstRate) || !(GST_RATES as readonly number[]).includes(gstRate)) bad(`GST ${str(get(r, 'gstRate'))} is not allowed. Use 0, 5, 12, 18 or 28`);
+      else if (Number.isNaN(dPct) || Number.isNaN(dAmt) || parts.some(([, n]) => Number.isNaN(n)) || Number.isNaN(total)) bad('A discount or charge is not a number');
+      else if (total && listed && total !== listed) bad(`Total miscellaneous expenses ${(total / 100).toFixed(2)} does not match the charges added up (${(listed / 100).toFixed(2)})`);
+      else {
+        const charges: Charge[] = parts.filter(([, n]) => n > 0).map(([kind, amount]) => ({ kind, amount })); if (total && !listed) charges.push({ kind: 'other', amount: total });
+        const qtyN = typeof get(r, 'openingQty') === 'number' ? (get(r, 'openingQty') as number) : Number(str(get(r, 'openingQty'))) || 0;
+        if (qtyN > 0) {
+          const e = validateCostLine({ qty: qtyN, unitPrice: baseCost, discountPercent: dPct, discountAmount: dAmt, gstRate, charges: charges.reduce((a, c) => a + c.amount, 0) });
+          if (e) bad(e); else { const result = calcCostLine({ qty: qtyN, unitPrice: baseCost, discountPercent: dPct, discountAmount: dAmt, gstRate, gstRecoverable: recoverable, charges: charges.reduce((a, c) => a + c.amount, 0) }); costing = { unitPrice: baseCost, gstRate, gstRecoverable: recoverable, discountPercent: dPct, discountAmount: dAmt, charges, result }; landed = result.landedUnitCost; }
+        }
+      }
+    }
+    if (rowBad) continue;
+
     const barcode = str(get(r, 'barcode'));
     if (barcode && seenBarcodes.has(barcode)) { errors.push({ row: r.row, code, message: `Barcode ${barcode} is used by another row in the file` }); continue; }
     if (barcode) seenBarcodes.add(barcode);
@@ -102,7 +130,7 @@ export function prepareStockRows(raw: SheetRow[], mapping: Record<string, string
 
     rows.push({
       row: r.row, code, name: itemName.replace(/\s+/g, ' '), printName: printName.replace(/\s+/g, ' '), batchRef: str(get(r, 'batchRef')), category, model, brand,
-      size, sizeSplit: sz.multi ? sz.sizes : [], hsn, qty: Number.isFinite(qty) ? qty : 0, baseCost, selling, mrp, barcode, color: cleanWord(get(r, 'color')),
+      size, sizeSplit: sz.multi ? sz.sizes : [], hsn, qty: Number.isFinite(qty) ? qty : 0, baseCost: landed, costing, selling, mrp, barcode, color: cleanWord(get(r, 'color')),
       bin: str(get(r, 'binLocation')), type: str(get(r, 'type')), reorderLevel: Number(str(get(r, 'reorderLevel'))) || 0, flags, detail, priceMissing, attributes, autoCode,
     });
   }
@@ -208,6 +236,11 @@ export async function applyStockUnits(units: Unit[], ctx: ApplyCtx): Promise<App
     if (!bal.lastErrorObject?.updatedExisting) effects.push({ batchId: ctx.batchId, coll: 'stock_balances', docId: String(bal.value._id), action: 'created' });
     else effects.push({ batchId: ctx.batchId, coll: 'stock_balances_inc', docId: String(bal.value._id), action: 'updated', before: { qty: r.qty } });
     await Variant.updateOne({ _id: variantId }, { $set: { hasStockHistory: true } }, s);
+    if (r.costing) {
+      const c = r.costing;
+      const [ce]: any[] = await StockCostEntry.create([{ entryNumber: `IM-${String(led!._id).slice(-8).toUpperCase()}`, source: 'IMPORT', variantId, storeId: ctx.storeId, importBatchId: ctx.batchId, ledgerId: led!._id, date: ctx.asOf, qty: r.qty, unitPrice: c.unitPrice, discountPercent: c.discountPercent, discountAmount: c.discountAmount, gstRate: c.gstRate, gstRecoverable: c.gstRecoverable, charges: c.charges, allocationMethod: 'value', cost: c.result, createdBy: ctx.userId }], s);
+      effects.push({ batchId: ctx.batchId, coll: 'stock_cost_entries', docId: String(ce._id), action: 'created' });
+    }
     res.pieces += r.qty; res.costValue += r.qty * r.baseCost;
   };
 

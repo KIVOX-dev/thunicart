@@ -15,8 +15,12 @@ export const Expense = defineModel('Expense', 'expenses', {
 /** Money received from a customer (B2B on credit, advance). Reduces what they owe. */
 export const Receipt = defineModel('Receipt', 'customer_receipts', {
   receiptNumber: { type: String, required: true }, customerId: { ...oid('Customer', true) }, date: { type: Date, required: true },
-  mode: { type: String, enum: ['cash', 'bank', 'upi', 'cheque', 'card'], required: true }, amount: { ...paise }, reference: { type: String, default: '' },
+  mode: { type: String, enum: ['cash', 'bank', 'upi', 'cheque', 'card', 'mixed', 'other'], required: true }, amount: { ...paise }, reference: { type: String, default: '' },
   invoiceId: { ...oid('SalesBill') }, notes: { type: String, default: '' }, createdBy: { ...oid('User') },
+  /** Due collections: how the money was paid (one or several modes), which invoices it cleared, and the balances before and after. */
+  payments: { type: [{ mode: String, amount: { ...paise }, reference: { type: String, default: '' }, _id: false }], default: [] },
+  allocations: { type: [{ invoiceId: { ...oid('SalesBill') }, invoiceNumber: String, amount: { ...paise }, _id: false }], default: [] },
+  previousOutstanding: { ...paise }, remainingOutstanding: { ...paise }, kind: { type: String, enum: ['receipt', 'due_collection'], default: 'receipt' },
 }, [[{ receiptNumber: 1 }, { unique: true }], [{ customerId: 1, date: -1 }]]);
 
 /** Any other payment out that is not a vendor payment or an expense (for example a deposit). */
