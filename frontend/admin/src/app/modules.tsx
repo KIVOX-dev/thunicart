@@ -96,4 +96,6 @@ export const MENU_MORE: MenuEntry[] = [
   { key: 'items', label: 'Items and labels', path: '/items', icon: Tag, perm: 'items.view', match: ['/items'] },
   { key: 'stock', label: 'Stock levels', path: '/stock', icon: Boxes, perm: 'stock.view', match: ['/stock'] },
   { key: 'import', label: 'Import stock', path: '/import', icon: FileSpreadsheet, perm: 'items.create', match: ['/import'] },
+  { key: 'costing', label: 'Stock costing', path: '/stock/costing', icon: Percent, perm: 'stock.view', match: ['/stock/costing'] },
+  { key: 'dues', label: 'Customer dues', path: '/dues', icon: Landmark, perm: 'pos.view', match: ['/dues'] },
 ];
