@@ -62,3 +62,13 @@ describe('returns from the billing screen', () => {
     expect(r.status).toBe(201); expect(r.body.creditNote).toMatchObject({ refunded: 45000, refundMode: 'Cash' });
   });
 });
+
+describe('customer history and delete', () => {
+  it('lists ledgers, deletes an unused customer and refuses one with bills', async () => {
+    const extra = (await h.post('/customers', { accountGroup: 'Retail Walk-in', name: 'Temp', mobile: '9876501999', stateCode: '33' })).body;
+    expect((await h.get(`/customers/${extra.id}/ledgers`)).body).toEqual({ loyalty: [], wallet: [] });
+    expect((await h.del(`/customers/${extra.id}`)).status).toBe(200);
+    const used = await h.del(`/customers/${cust.id}`);
+    expect(used.status).toBe(422); expect(used.body.message).toContain('Deactivate');
+  });
+});

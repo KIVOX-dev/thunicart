@@ -9,6 +9,11 @@ const RAW = (import.meta.env.VITE_API_URL as string | undefined) ?? '';
 // Demo mode (fake data) is for local development only. A production build always talks to the real API, on the same address when no API address is set (the host forwards /api/v1).
 export const MOCK_MODE = !import.meta.env.PROD && (!RAW || RAW.includes('REPLACE_ME'));
 const BASE = MOCK_MODE ? '' : RAW.replace(/\/$/, '');
+/** A link the API gives back to itself (import file uploads), pointed at the same address the app already uses for the API. */
+export function ownApiUrl(url: string): string {
+  const at = url.indexOf(`${API_PREFIX}/uploads/local/`);
+  return MOCK_MODE || at < 0 ? url : `${BASE}${url.slice(at)}`;
+}
 
 export interface FieldIssue { path: string; message: string }
 export class ApiError extends Error {

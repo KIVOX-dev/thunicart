@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import { Navigate, Outlet, useLocation, useNavigate } from 'react-router-dom';
-import { ListSkeleton } from '@thunikart/ui';
+import { Button, ListSkeleton } from '@thunikart/ui';
 import { StatusPage } from '../components/StatusPage';
 import { setAuthFailureHandler } from '../features/api/http';
 import { useIsCounterOnly } from '../features/auth/permissions';
@@ -17,7 +17,7 @@ export function AuthGate() {
     return () => setAuthFailureHandler(null);
   }, [nav, loc.pathname]);
   if (isPending) return <div className="p-6"><ListSkeleton label="Signing you in" /></div>;
-  if (error) return <StatusPage code="Oops" title="Cannot load your account" body="We could not reach the server. Check your connection and reload." />;
+  if (error) return <StatusPage code="Oops" title="Cannot load your account" body="We could not reach the server. Check your connection and reload." action={<Button variant="primary" onClick={() => window.location.reload()}>Reload</Button>} />;
   if (!me) return <Navigate to="/login" state={{ from: loc.pathname }} replace />;
   if (counterOnly) return <Navigate to="/billing" replace />;
   return <Outlet />;

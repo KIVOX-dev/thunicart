@@ -1,3 +1,4 @@
+import { BackButton } from '../../../components/BackButton';
 import { useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { formatPaise } from '@thunikart/shared';
@@ -23,6 +24,7 @@ export function ReportViewDesktop() {
   const toggle = (k: string) => { setPage(1); setSort((s) => (s === k ? `-${k}` : s === `-${k}` ? '' : k)); };
   return (
     <div>
+      <BackButton fallback="/reports" className="mb-2" />
       <PageHeader title={r?.title ?? 'Report'} actions={<Link to={r?.gstOnly ? '/gst' : '/reports'}><Button variant="ghost">All reports</Button></Link>} />
       {q.isError ? <QueryError error={q.error} onRetry={() => q.refetch()} /> : !r ? <ListSkeleton rows={6} label="Loading report" /> : (
         <>

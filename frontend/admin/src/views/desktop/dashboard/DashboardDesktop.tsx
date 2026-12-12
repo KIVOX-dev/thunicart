@@ -1,3 +1,4 @@
+import { BackButton } from '../../../components/BackButton';
 import { Link } from 'react-router-dom';
 import { BarChart3 } from 'lucide-react';
 import { formatPaise } from '@thunikart/shared';
@@ -20,6 +21,7 @@ export function DashboardDesktop() {
   const d = q.data;
   return (
     <div>
+      <BackButton className="mb-2" />
       <PageHeader title="Dashboard" description="Today and this month at a glance." actions={can('reports.view') ? <Link to="/reports"><Button variant="primary"><BarChart3 aria-hidden size={16} />Reports</Button></Link> : undefined} />
       <dl className="grid grid-cols-4 gap-4 [&>div:nth-child(3n+1)]:bg-orange-100 [&>div:nth-child(3n+2)]:bg-teal-100">
         <StatCard label="Sales today" value={formatPaise(d.today.total)} hint={channels(d.today.channels)} testId="sales-today" />

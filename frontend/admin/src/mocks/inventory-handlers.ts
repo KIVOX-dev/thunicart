@@ -246,7 +246,7 @@ export const inventoryHandlers: HttpHandler[] = [
     const totals = totalsOf(g.lines.map((l) => ({ qty: l.receivedQty, unitCost: l.unitCost })));
     const bill = { id: nextId(), number: `PB-${String(d().inv.bills.length + 1).padStart(4, '0')}`, vendorBillNo: b.vendorBillNo.trim(), vendorId: g.vendorId, vendorName: g.vendorName, grnId: g.id, grnNumber: g.number, date: b.date, dueDate: b.dueDate, totals, paid: 0, balance: totals.total, status: 'unpaid' as const };
     d().inv.bills.unshift(bill);
-    const v = vendorOf(g.vendorId); if (v) v.outstanding += totals.total;
+    const v = vendorOf(g.vendorId); if (v) v.outstanding = (v.outstanding ?? 0) + totals.total;
     saveDb(); log(user, 'POST', '/purchase/bills', 'purchase-bill', 'create', bill.id, null, { number: bill.number });
     return HttpResponse.json(bill, { status: 201 });
   })),
@@ -271,7 +271,7 @@ export const inventoryHandlers: HttpHandler[] = [
     }
     const totals = totalsOf(lines.map((l) => ({ qty: l.qty, unitCost: l.unitCost })));
     const r = { id: nextId(), number, vendorId: v.id, vendorName: v.name, reason: b.reason, date: today(), totals, lines };
-    d().inv.returns.unshift(r); v.outstanding -= totals.total; saveDb();
+    d().inv.returns.unshift(r); v.outstanding = (v.outstanding ?? 0) - totals.total; saveDb();
     log(user, 'POST', '/purchase/returns', 'purchase-return', 'create', r.id, null, { number });
     return HttpResponse.json(r, { status: 201 });
   })),
@@ -289,7 +289,7 @@ export const inventoryHandlers: HttpHandler[] = [
     const settlements = b.settlements.map((s) => { const bill = d().inv.bills.find((x) => x.id === s.billId)!; bill.paid += s.amount; bill.balance -= s.amount; bill.status = bill.balance === 0 ? 'paid' : 'part-paid'; return { billId: bill.id, billNumber: bill.number, amount: s.amount }; });
     const amount = sum(settlements.map((s) => s.amount));
     const pay = { id: nextId(), number: `VP-${String(d().inv.payments.length + 1).padStart(4, '0')}`, vendorId: v.id, vendorName: v.name, mode: b.mode, reference: b.reference ?? '', date: today(), amount, settlements };
-    d().inv.payments.unshift(pay); v.outstanding -= amount; saveDb();
+    d().inv.payments.unshift(pay); v.outstanding = (v.outstanding ?? 0) - amount; saveDb();
     log(user, 'POST', '/purchase/payments', 'vendor-payment', 'create', pay.id, null, { number: pay.number, amount });
     return HttpResponse.json(pay, { status: 201 });
   })),

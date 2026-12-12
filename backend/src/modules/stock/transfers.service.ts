@@ -1,5 +1,5 @@
 import type { ListQuery } from '@thunikart/shared';
-import { StockTransfer, Store, TransferDiscrepancy, Variant } from '../../models';
+import { Item, StockTransfer, Store, TransferDiscrepancy, Variant } from '../../models';
 import { badRequest, businessRule, notFound } from '../../lib/errors';
 import { withTransaction } from '../../lib/transaction';
 import { nextNumber } from '../../lib/numberSeries';
@@ -19,7 +19,11 @@ const inTransit = (l: any) => l.dispatchedQty - l.receivedQty - l.shortQty;
 
 export async function transferDto(t: any, names?: Map<string, string>) {
   const sn = names ?? (await storeNames([String(t.fromStoreId), String(t.toStoreId)]));
-  const lines = t.lines.map((l: any) => ({ variantId: String(l.variantId), itemCode: l.itemCode, qty: l.qty, dispatchedQty: l.dispatchedQty, receivedQty: l.receivedQty, shortQty: l.shortQty, inTransit: inTransit(l) }));
+  const vs: any[] = await Variant.find({ _id: { $in: t.lines.map((l: any) => l.variantId) } }, { itemId: 1, size: 1 }).lean();
+  const items: any[] = await Item.find({ _id: { $in: vs.map((v) => v.itemId) } }, { name: 1 }).lean();
+  const vm = new Map(vs.map((v) => [String(v._id), v])); const im = new Map(items.map((i) => [String(i._id), i.name as string]));
+  const named = (id: string) => ({ itemId: String(vm.get(id)?.itemId ?? ''), name: im.get(String(vm.get(id)?.itemId)) ?? '', size: (vm.get(id)?.size ?? '') as string });
+  const lines = t.lines.map((l: any) => ({ variantId: String(l.variantId), ...named(String(l.variantId)), itemCode: l.itemCode, qty: l.qty, dispatchedQty: l.dispatchedQty, receivedQty: l.receivedQty, shortQty: l.shortQty, inTransit: inTransit(l) }));
   return {
     id: String(t._id), transferNumber: t.transferNumber, status: t.status, fromStoreId: String(t.fromStoreId), fromStoreName: sn.get(String(t.fromStoreId)) ?? '', toStoreId: String(t.toStoreId), toStoreName: sn.get(String(t.toStoreId)) ?? '',
     lines, inTransitTotal: lines.reduce((a: number, l: any) => a + l.inTransit, 0), notes: t.notes ?? '', requestedAt: iso(t.requestedAt)!, dispatchedAt: iso(t.dispatchedAt), receivedAt: iso(t.receivedAt),

@@ -1,3 +1,4 @@
+import { BackButton } from '../../../components/BackButton';
 import { Link } from 'react-router-dom';
 import { ChevronRight } from 'lucide-react';
 import { EmptyState, ListSkeleton } from '@thunikart/ui';
@@ -13,6 +14,7 @@ export function ReportsMobile() {
   const groups = [...new Set(q.data.map((r) => r.group))];
   return (
     <div className="flex flex-col gap-5">
+      <BackButton fallback="/dashboard" className="min-h-11 self-start" />
       {groups.map((g) => (
         <section key={g} aria-label={g}><h2 className="mb-1 text-xs text-muted">{g}</h2>
           <ul className="divide-y divide-line rounded border-2 border-navy-100">{q.data.filter((r) => r.group === g).map((r) => (

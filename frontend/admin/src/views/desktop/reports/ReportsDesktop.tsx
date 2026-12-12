@@ -1,3 +1,4 @@
+import { BackButton } from '../../../components/BackButton';
 import { Link } from 'react-router-dom';
 import { Badge, EmptyState, ListSkeleton } from '@thunikart/ui';
 import { QueryError } from '../../../components/ErrorBanner';
@@ -13,6 +14,7 @@ export function ReportsDesktop() {
   const groups = [...new Set(q.data.map((r) => r.group))];
   return (
     <div>
+      <BackButton fallback="/dashboard" className="mb-2" />
       <PageHeader title="Reports" description="Pick a report, filter it, and download it as Excel, CSV or PDF." />
       {q.data.length === 0 ? <EmptyState title="No reports" /> : (
         <div className="grid grid-cols-2 gap-6">

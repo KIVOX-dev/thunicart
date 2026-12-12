@@ -1,3 +1,4 @@
+import { DeleteCustomerButton } from '../../../components/DeleteCustomerButton';
 import { useState } from 'react';
 import { formatPaise } from '@thunikart/shared';
 import { Badge, BottomSheet, Button, EmptyState, Input, ListSkeleton, Select, useToast } from '@thunikart/ui';
@@ -36,6 +37,7 @@ export function CustomersMobile({ onlyOnline }: { onlyOnline?: boolean } = {}) {
                 <span className="text-sm">Loyalty {c.loyaltyPoints} · Wallet {formatPaise(c.walletBalance)}</span>
               </button>
               {can('customers.edit') && <Button className="mt-2 min-h-11" block onClick={() => setEdit({ customer: c })} aria-label={`Edit ${c.name}`}>Edit</Button>}
+              {can('customers.delete') && <DeleteCustomerButton customer={c} big />}
             </li>
           ))}
         </ul>

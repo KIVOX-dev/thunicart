@@ -3,7 +3,7 @@ import {
   customerBody, customerDto as customerSchema, customerMergeBody, customerQuery, duplicateGroupDto, customerUpdateBody, idParam, listQuery, listResponse, mobileQuery, okResponse,
   vendorBody, vendorDto as vendorSchema, vendorQuery, vendorUpdateBody,
 } from '@thunikart/shared';
-import { Customer, LoyaltyLedger, Vendor, WalletLedger } from '../../models';
+import { Customer, LoyaltyLedger, Vendor, WalletLedger, Order, Receipt, SalesBill } from '../../models';
 import { crudRoutes } from '../../lib/crud';
 import { defineRoute } from '../../lib/route';
 import { notFound } from '../../lib/errors';
@@ -13,6 +13,10 @@ import * as svc from './parties.service';
 
 registerUsageCheck('customer', async (id) =>
   (await LoyaltyLedger.exists({ customerId: id, type: { $ne: 'OPENING' } })) || (await WalletLedger.exists({ customerId: id, type: { $ne: 'OPENING' } })) ? 'This customer has ledger entries' : null);
+// Deleting a customer must never leave a bill, a receipt or an online order pointing at nobody.
+registerUsageCheck('customer', async (id) => ((await SalesBill.exists({ customerId: id })) ? 'This customer has bills' : null));
+registerUsageCheck('customer', async (id) => ((await Receipt.exists({ customerId: id })) ? 'This customer has receipts' : null));
+registerUsageCheck('customer', async (id) => ((await Order.exists({ customerId: id })) ? 'This customer has online orders' : null));
 
 const vendors = crudRoutes({
   path: '/vendors', tag: 'Parties', label: 'vendor', module: 'vendors', model: Vendor, body: vendorBody, updateBody: vendorUpdateBody, dto: vendorSchema,
@@ -21,7 +25,23 @@ const vendors = crudRoutes({
   example: { name: 'Knitwear Hub Corp', contactPerson: 'Ms. Priya Nair', email: 'sales@knithub.in', mobile: '9744332211', city: 'Tiruppur', stateCode: '33', paymentTerms: 'NET15' },
 });
 
+const ledgerRow = z.object({ id: z.string(), at: z.string(), note: z.string(), amount: z.number().int(), balance: z.number().int() });
+/** Oldest first to add up the running balance, then newest first for the screen. */
+function running(rows: any[], amount: (r: any) => number) {
+  let balance = 0;
+  return rows.map((r) => ({ id: String(r._id), at: new Date(r.createdAt).toISOString(), note: [r.type, r.docNumber].filter(Boolean).join(' '), amount: amount(r), balance: (balance += amount(r)) })).reverse();
+}
+
 const customers = [
+  defineRoute({
+    method: 'GET', path: '/customers/:id/ledgers', summary: 'Loyalty and wallet history of one customer, newest first', tags: ['Parties'], permission: 'customers.view',
+    params: idParam, response: z.object({ loyalty: z.array(ledgerRow), wallet: z.array(ledgerRow) }), errors: [404],
+    handler: async ({ params }) => {
+      if (!(await Customer.exists({ _id: params.id }))) throw notFound('Customer');
+      const [points, wallet]: any[] = await Promise.all([LoyaltyLedger.find({ customerId: params.id }).sort({ createdAt: 1 }).lean(), WalletLedger.find({ customerId: params.id }).sort({ createdAt: 1 }).lean()]);
+      return { loyalty: running(points, (r) => r.points), wallet: running(wallet, (r) => r.amount) };
+    },
+  }),
   defineRoute({
     method: 'GET', path: '/customers/lookup', summary: 'Find a customer by mobile number (billing screen)', tags: ['Parties'], permission: 'customers.view',
     query: mobileQuery, response: customerSchema, errors: [404],

@@ -90,7 +90,9 @@ export const facetsDto = z.object({ categories: z.array(z.string()), brands: z.a
 
 export const vendorDto = z.object({
   id: z.string(),
-  code: z.string(),
+  /** The mock API calls the vendor number `code`, the live API calls it `vendorId`. */
+  code: z.string().optional(),
+  vendorId: z.string().optional(),
   name: z.string(),
   contactPerson: z.string(),
   email: z.string(),
@@ -102,10 +104,10 @@ export const vendorDto = z.object({
   pan: z.string(),
   paymentTerms: z.string(),
   glAccount: z.string(),
-  /** Read only, paise. */
-  outstanding: z.number().int(),
+  /** Read only, paise. Null when it could not be worked out. */
+  outstanding: z.number().int().nullable().default(null),
   active: z.boolean(),
-});
+}).transform(({ vendorId, code, ...v }) => ({ ...v, code: code ?? vendorId ?? '' }));
 export type Vendor = z.infer<typeof vendorDto>;
 
 const gstinFormat = /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/;

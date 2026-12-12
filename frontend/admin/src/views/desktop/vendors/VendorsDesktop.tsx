@@ -38,7 +38,7 @@ export function VendorsDesktop() {
                   <Td>{v.city}</Td>
                   <Td className="font-mono text-xs">{v.gstin}</Td>
                   <Td>{v.paymentTerms}</Td>
-                  <Td className="text-right">{v.outstanding ? <Badge tone="warning">{formatPaise(v.outstanding)}</Badge> : formatPaise(0)}</Td>
+                  <Td className="text-right">{v.outstanding ? <Badge tone="warning">{formatPaise(v.outstanding)}</Badge> : v.outstanding === null ? '—' : formatPaise(0)}</Td>
                   <Td className="text-right"><span className="inline-flex gap-2"><Button size="sm" onClick={() => setOpen(v)} aria-label={`Purchase history for ${v.name}`}>Purchases</Button>{can('vendors.edit') && <Button size="sm" onClick={() => setDlg({ vendor: v })} aria-label={`Edit ${v.name}`}>Edit</Button>}</span></Td>
                 </Tr>
               ))}

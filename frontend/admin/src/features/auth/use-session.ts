@@ -11,7 +11,9 @@ export function useSession() {
   return useQuery<Me | null>({
     queryKey: ME_KEY,
     staleTime: 60_000,
-    retry: false,
+    // The server can take a few seconds to wake or restart, so a failed check is tried again before an error is shown.
+    retry: 3,
+    retryDelay: (attempt) => 1500 * (attempt + 1),
     queryFn: async () => {
       try {
         return meResponse.parse(await api.get('/me'));
@@ -57,5 +59,12 @@ export function useForgotPassword() {
 }
 
 export function useSessions() {
-  return useQuery({ queryKey: ['sessions'], queryFn: () => api.get<Array<{ id: string; lastUsedAt: string; ip: string | null; userAgent: string | null; current: boolean }>>('/auth/sessions') });
+  return useQuery({
+    queryKey: ['sessions'],
+    queryFn: async () => {
+      type Row = { id: string; lastUsedAt: string; ip: string | null; userAgent: string | null; current: boolean };
+      const r = await api.get<Row[] | { items: Row[] }>('/auth/sessions');
+      return Array.isArray(r) ? r : r.items;
+    },
+  });
 }

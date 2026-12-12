@@ -1,3 +1,4 @@
+import { BackButton } from '../../../components/BackButton';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import { formatPaise } from '@thunikart/shared';
@@ -26,6 +27,8 @@ export function ReportViewMobile() {
   const keyCols = cols.slice(1, 4);
   return (
     <div className="flex flex-col gap-3 pb-6">
+      <BackButton fallback="/reports" className="min-h-11 self-start" />
+
       <h2 className="text-lg">{r.title}</h2>
       {r.gstOnly && <GstWarnings warnings={r.warnings} />}
       <div className="flex gap-2"><Button className="min-h-12 flex-1" onClick={() => setSheet(true)}>Filters</Button><ReportQuickButtons compact reportKey={r.key} title={r.title} query={filterQuery(f)} /><DownloadMenu sheet reportKey={r.key} title={r.title} big={r.big} gst={r.gstOnly} query={filterQuery(f)} /></div>

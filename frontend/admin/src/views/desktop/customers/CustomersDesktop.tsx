@@ -1,3 +1,4 @@
+import { DeleteCustomerButton } from '../../../components/DeleteCustomerButton';
 import { useState } from 'react';
 import { formatPaise } from '@thunikart/shared';
 import { Badge, Button, Drawer, EmptyState, Input, ListSkeleton, Modal, Select, Table, TBody, Td, Th, THead, Tr, useToast } from '@thunikart/ui';
@@ -42,7 +43,7 @@ export function CustomersDesktop({ onlyOnline }: { onlyOnline?: boolean } = {}) 
                 <Tr key={c.id}>
                   <Td className="font-mono text-xs">{c.code}</Td><Td className="font-medium">{c.name}</Td><Td><Badge tone={sourceOf(c) === 'online' ? 'success' : 'neutral'}>{sourceOf(c) === 'online' ? 'Online' : 'Offline'}</Badge></Td><Td>{c.accountGroup}</Td><Td>{c.mobile}</Td><Td>{c.city}</Td>
                   <Td className="text-right">{c.loyaltyPoints}</Td><Td className="text-right">{formatPaise(c.walletBalance)}</Td>
-                  <Td className="text-right"><span className="inline-flex gap-2"><Button size="sm" onClick={() => setView(c)} aria-label={`Ledgers for ${c.name}`}>Ledgers</Button>{can('customers.edit') && <Button size="sm" onClick={() => setEdit({ customer: c })} aria-label={`Edit ${c.name}`}>Edit</Button>}</span></Td>
+                  <Td className="text-right"><span className="inline-flex gap-2"><Button size="sm" onClick={() => setView(c)} aria-label={`Ledgers for ${c.name}`}>Ledgers</Button>{can('customers.edit') && <Button size="sm" onClick={() => setEdit({ customer: c })} aria-label={`Edit ${c.name}`}>Edit</Button>}{can('customers.delete') && <DeleteCustomerButton customer={c} />}</span></Td>
                 </Tr>
               ))}
             </TBody>

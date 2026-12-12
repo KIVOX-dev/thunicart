@@ -3,7 +3,7 @@ import { useForm } from 'react-hook-form';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { zodResolver } from '@hookform/resolvers/zod';
 import type { z } from 'zod';
-import { api, newIdempotencyKey } from '../api/http';
+import { api, newIdempotencyKey, MOCK_MODE } from '../api/http';
 import { applyApiError } from '../api/apply-field-errors';
 import { customerBody, customerDto, customerLedgers, listEnvelope, vendorBody, vendorDto, type Customer, type CustomerSource, type Vendor } from './types';
 
@@ -12,7 +12,12 @@ type Banner = { message: string; requestId?: string } | null;
 export function useVendors(q: string) {
   return useInfiniteQuery({
     queryKey: ['vendors', q], initialPageParam: 1,
-    queryFn: async ({ pageParam }) => listEnvelope(vendorDto).parse(await api.get('/vendors', { q, page: pageParam, pageSize: 20 })),
+    queryFn: async ({ pageParam }) => {
+      const list = listEnvelope(vendorDto).parse(await api.get('/vendors', { q, page: pageParam, pageSize: 20 }));
+      if (MOCK_MODE) return list;
+      const items = await Promise.all(list.items.map(async (v) => ({ ...v, outstanding: await api.get<{ outstanding: number }>(`/vendors/${v.id}/outstanding`).then((o) => o.outstanding, () => null) })));
+      return { ...list, items };
+    },
     getNextPageParam: (l) => l.nextPage ?? undefined,
   });
 }
@@ -63,6 +68,11 @@ export function useCustomerForm(customer: Customer | undefined, onDone: () => vo
     try { await m.mutateAsync(customerBody.parse(v)); onDone(); } catch (e) { setBanner(applyApiError(form, e)); }
   });
   return { form, submit, banner, saving: m.isPending };
+}
+
+export function useDeleteCustomer() {
+  const qc = useQueryClient();
+  return useMutation({ mutationFn: (id: string) => api.delete<{ ok: true }>(`/customers/${id}`), onSuccess: () => qc.invalidateQueries({ queryKey: ['customers'] }) });
 }
 
 export const sourceOf = (c: Pick<Customer, 'source' | 'accountGroup'>): CustomerSource => c.source ?? (c.accountGroup === 'E-commerce B2C' ? 'online' : 'offline');

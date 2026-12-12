@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react';
-import { api } from '../api/http';
+import { api, ownApiUrl } from '../api/http';
 
 export interface UploadEntry { id: string; name: string; status: 'uploading' | 'done' | 'error'; progress: number; key?: string; previewUrl?: string; error?: string }
 
@@ -10,7 +10,7 @@ export async function uploadFile(file: File, kind: string, onProgress: (pct: num
   const { uploadUrl, key } = await api.post<{ uploadUrl: string; key: string }>('/uploads/presign', { purpose, filename: file.name, contentType: file.type || 'application/octet-stream', size: file.size });
   await new Promise<void>((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open('PUT', uploadUrl);
+    xhr.open('PUT', ownApiUrl(uploadUrl));
     xhr.setRequestHeader('Content-Type', file.type || 'application/octet-stream');
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
     xhr.onload = () => (xhr.status >= 200 && xhr.status < 300 ? (onProgress(100), resolve()) : reject(new Error(`Upload failed (${xhr.status})`)));
