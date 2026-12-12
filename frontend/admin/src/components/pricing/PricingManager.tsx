@@ -293,7 +293,7 @@ function SettingsPanel() {
   if (!v) return <ListSkeleton label="Loading settings" />;
   const editable = can('pricing.approve');
   const save = async () => { try { await act.run({ kind: 'settings', body: v }); toast('Price settings saved.', 'success'); } catch (e) { toast(msgOf(e), 'error'); } };
-  const run = async () => { try { const r: any = await act.run({ kind: 'run' }); toast(r?.skipped ? `Skipped: ${r.skipped}` : `Done: ${r.activated ?? 0} started, ${r.expired ?? 0} reset.`, 'success'); } catch (e) { toast(msgOf(e), 'error'); } };
+  const run = async () => { try { const r = (await act.run({ kind: 'run' })) as { skipped?: string; activated?: number; expired?: number }; toast(r?.skipped ? `Skipped: ${r.skipped}` : `Done: ${r.activated ?? 0} started, ${r.expired ?? 0} reset.`, 'success'); } catch (e) { toast(msgOf(e), 'error'); } };
   return (
     <div className="flex max-w-xl flex-col gap-3">
       <Field label="Daily reset time" hint="Daily reset prices end at this time each day">{(p) => <Input {...p} type="time" disabled={!editable} value={v.dailyResetTime} onChange={(e) => setV({ ...v, dailyResetTime: e.target.value })} />}</Field>

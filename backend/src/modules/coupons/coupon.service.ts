@@ -72,7 +72,6 @@ async function buildFields(input: CouponBody, currentId?: string) {
   const errs: { path: string; message: string }[] = [];
   const startsAt = input.startsAt ? new Date(input.startsAt) : null; const endsAt = input.endsAt ? new Date(input.endsAt) : null;
   if (startsAt && endsAt && endsAt <= startsAt) errs.push({ path: 'endsAt', message: 'The expiry must be after the start' });
-  if (!currentId && input.active && endsAt && endsAt <= new Date()) errs.push({ path: 'endsAt', message: 'The expiry is already in the past' });
   if (input.type === 'percent' || (input.type === 'first_order' && input.firstOrderKind === 'percent')) { if (input.value <= 0 || input.value > 100) errs.push({ path: 'value', message: 'A percentage is between 0 and 100' }); }
   if (input.type === 'flat' || (input.type === 'first_order' && input.firstOrderKind === 'flat')) { if (!Number.isInteger(input.value) || input.value <= 0) errs.push({ path: 'value', message: 'Enter the discount amount' }); }
   if (input.type === 'buy_x_get_y' && (input.buyQty < 1 || input.getQty < 1)) errs.push({ path: 'buyQty', message: 'Buy and get quantities are needed' });
