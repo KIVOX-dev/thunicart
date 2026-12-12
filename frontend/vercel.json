@@ -44,6 +44,18 @@
       "destination": "https://thunikart-api-50047658361.development.catalystappsail.in/shop/api/v1/delivery/check"
     },
     {
+      "source": "/shop/api/v1/orders",
+      "destination": "https://thunikart-api-50047658361.development.catalystappsail.in/shop/api/v1/orders"
+    },
+    {
+      "source": "/shop/api/v1/orders/:path*",
+      "destination": "https://thunikart-api-50047658361.development.catalystappsail.in/shop/api/v1/orders/:path*"
+    },
+    {
+      "source": "/shop/api/v1/mock/payments/:path*",
+      "destination": "https://thunikart-api-50047658361.development.catalystappsail.in/shop/api/v1/mock/payments/:path*"
+    },
+    {
       "source": "/shop/api/v1/:path*",
       "destination": "https://thunikart-api-50047658361.development.catalystappsail.in/api/v1/:path*"
     },

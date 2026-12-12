@@ -22,6 +22,10 @@ export const SalesBill = defineModel('SalesBill', 'sales_bills', {
     isFree: { type: Boolean, default: false }, bogoOfferId: { ...oid('BogoOffer') }, bogoOfferName: String, freeValue: money,
   }],
   bogo: { type: Object, default: null }, // offers applied: [{ offerId, name, freeQty, freeValue }] and the saving
+  /** Coupon codes typed on a draft or held bill. Checked again at finalize. */
+  couponCodes: { type: [String], default: [] },
+  /** Coupons on the finalized bill: [{ couponId, code, name, kind, discount }]. The discount is part of the bill discount for GST. */
+  coupons: { type: Array, default: [] }, couponDiscount: { ...paise },
   billDiscountInput: { type: Object, default: null },
   groups: { type: Array, default: [] },
   totals: { type: Object, default: {} },

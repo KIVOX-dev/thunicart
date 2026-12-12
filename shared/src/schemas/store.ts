@@ -57,15 +57,7 @@ export const orderReturnBody = z.object({
 });
 
 // ---- admin ----
-const couponShape = {
-  code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_-]{3,30}$/), type: z.enum(['flat', 'percent', 'buy_x_get_y', 'first_order']), value: z.number().min(0).default(0),
-  maxDiscount: money.nullable().optional(), buyQty: z.number().int().min(0).default(0), getQty: z.number().int().min(0).default(0), firstOrderKind: z.enum(['flat', 'percent']).default('percent'),
-  startsAt: z.string().datetime().nullable().optional(), endsAt: z.string().datetime().nullable().optional(), minCartValue: money.default(0),
-  usageLimitTotal: z.number().int().min(0).default(0), usageLimitPerCustomer: z.number().int().min(0).default(0),
-  includeCategoryIds: z.array(objectId).default([]), excludeCategoryIds: z.array(objectId).default([]), includeBrandIds: z.array(objectId).default([]), excludeBrandIds: z.array(objectId).default([]),
-  stackable: z.boolean().default(false), active: z.boolean().default(true),
-};
-export const couponBody = z.object(couponShape);
+// Coupons: see ./coupons.ts (couponBody and the coupon queries).
 export const bannerBody = z.object({ title: z.string().trim().max(100).default(''), imageKey: z.string().min(1).max(300), link: z.string().trim().max(300).default(''), startsAt: z.string().datetime().nullable().optional(), endsAt: z.string().datetime().nullable().optional(), order: z.number().int().default(0), active: z.boolean().default(true) });
 export const cmsPageBody = z.object({ slug: z.string().trim().toLowerCase().regex(/^[a-z0-9-]{2,60}$/), title: z.string().trim().min(2).max(120), body: z.string().max(50000).default(''), seoTitle: z.string().max(70).default(''), seoDescription: z.string().max(170).default(''), active: z.boolean().default(true) });
 export const blogBody = cmsPageBody.omit({ body: true }).extend({ body: z.string().max(100000).default(''), coverKey: z.string().max(300).default(''), kind: z.enum(['blog', 'lookbook']).default('blog'), publishedAt: z.string().datetime().nullable().optional() });

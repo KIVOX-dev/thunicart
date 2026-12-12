@@ -13,6 +13,7 @@ import './store';
 import './ops';
 import './bogo';
 import './costing';
+import './coupons';
 
 /** Create or update every index declared in code. Run from seed or the migrate script, never at request time. */
 export async function syncAllIndexes(): Promise<void> {

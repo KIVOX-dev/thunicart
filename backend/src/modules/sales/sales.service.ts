@@ -15,6 +15,7 @@ import { effectivePrice } from '../../lib/stockStatus';
 import { supplyFor } from '../../lib/purchaseTax';
 import { escapeRegex, paginate, parseSort, iso } from '../../lib/list';
 import { applyBogo, attachInvoice, recordFreeMovements, recordUsage, reverseUsage } from '../bogo/bogo.apply';
+import { customerByMobile, evaluateCoupons, normalizeCode, previewCoupons, reserveCoupons, restoreCoupons, type CouponLine } from '../coupons/coupon.engine';
 import type { AuthUser } from '../../middleware/auth';
 import type { AuditEntry } from '../../middleware/audit';
 
@@ -35,6 +36,7 @@ export const billDto = (b: any, extra: Record<string, unknown> = {}) => ({
   lines: (b.lines ?? []).map((l: any) => ({ variantId: String(l.variantId), itemCode: l.itemCode, description: l.description, hsn: l.hsn ?? null, size: l.size ?? null, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, billDiscountShare: l.billDiscountShare, gross: l.gross, net: l.net, rate: l.gstRate ?? l.rate ?? null, taxable: l.taxable, cgst: l.cgst, sgst: l.sgst, igst: l.igst, returnedQty: l.returnedQty ?? 0, isFree: !!l.isFree, bogoOfferName: l.bogoOfferName ?? null, freeValue: l.freeValue ?? 0 })),
   groups: b.groups ?? [], totals: b.totals ?? {}, roundOff: b.roundOff ?? 0, grandTotal: b.grandTotal ?? 0, tenders: b.tenders ?? [], creditDue: b.creditDue ?? 0, duePaid: b.duePaid ?? 0, dueRemaining: Math.max(0, (b.creditDue ?? 0) - (b.duePaid ?? 0)), dueDate: iso(b.dueDate),
   loyaltyEarned: b.loyaltyEarned ?? 0, loyaltyRedeemed: b.loyaltyRedeemed ?? 0, notes: b.notes ?? '', orderNumber: b.orderNumber ?? null,
+  couponCodes: b.couponCodes ?? [], coupons: (b.coupons ?? []).map((c: any) => ({ couponId: c.couponId ? String(c.couponId) : null, code: c.code, name: c.name ?? c.code, kind: c.kind ?? null, discount: c.discount ?? 0 })), couponDiscount: b.couponDiscount ?? 0,
   finalizedAt: iso(b.finalizedAt), createdAt: iso(b.createdAt)!, currency: 'INR' as const, version: b.version ?? 0, snapshot: b.snapshot ?? null, ...extra,
 });
 
@@ -46,6 +48,27 @@ interface Plan {
   orderNumber?: string; exchangeOfReturnId?: string; extraDiscount?: number;
   /** Online orders were decided at checkout (free goods saved on the order); the invoice keeps that decision instead of asking the engine again. */
   bogoPreset?: boolean; bogoExcluded?: string[]; bogoChoices?: Record<string, string>;
+  /** Coupon codes typed at the counter. The coupon engine decides whether they apply and what they take off. */
+  couponCodes?: string[];
+}
+
+const codesOf = (v: unknown): string[] => [...new Set((Array.isArray(v) ? v : []).map((c) => normalizeCode(String(c))).filter(Boolean))];
+/** The paid lines with their category and brand, as the coupon engine reads them. */
+async function couponLinesOf(lines: PlanLine[], session?: Session): Promise<CouponLine[]> {
+  const paid = lines.filter((l) => !l.isFree);
+  const vs: any[] = await Variant.find({ _id: { $in: paid.map((l) => l.variantId) } }, { itemId: 1 }).session(session ?? null).lean();
+  const its: any[] = await Item.find({ _id: { $in: vs.map((v) => v.itemId) } }, { categoryId: 1, brandId: 1 }).session(session ?? null).lean(); const im = new Map(its.map((i) => [String(i._id), i]));
+  const meta = new Map(vs.map((v) => [String(v._id), im.get(String(v.itemId))]));
+  return paid.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: l.unitPrice, isFree: false, categoryId: meta.get(l.variantId)?.categoryId ? String(meta.get(l.variantId).categoryId) : null, brandId: meta.get(l.variantId)?.brandId ? String(meta.get(l.variantId).brandId) : null }));
+}
+/** Manual discounts the cashier typed (line and bill). A coupon is not one of them. */
+const manualOf = (plan: Plan) => plan.lines.reduce((a, l) => a + l.lineDiscount, 0) + plan.billDiscount;
+/** A coupon needs to know the customer. A walk-in whose mobile number belongs to a customer account is that customer. */
+async function identifyForCoupons(plan: Plan, session?: Session) {
+  if (!plan.couponCodes?.length || plan.customerId || !plan.customer?.mobile) return plan;
+  const id = await customerByMobile(plan.customer.mobile, session); if (!id) return plan;
+  const c = await resolveCustomer({ customerId: id }, await business(session), session);
+  return { ...plan, customerId: c.id, customer: c.snap };
 }
 
 async function resolveCustomer(input: { customerId?: string; customer?: any }, b: any, session?: Session) {
@@ -89,14 +112,14 @@ export async function prepareLines(lines: any[], date: Date, gstOn: boolean, ses
  * BOGO for a counter bill. The paid lines go to the one shared engine; the free goods come back as zero priced lines that carry the offer.
  * Free lines sent by a client are thrown away: the server decides, never the screen.
  */
-async function withBogo(plan: Plan, date: Date, opts: { hasLoyaltyRedeem?: boolean }, session?: Session) {
+async function withBogo(plan: Plan, date: Date, opts: { hasLoyaltyRedeem?: boolean; hasCoupon?: boolean }, session?: Session) {
   const paid = plan.lines.filter((l) => !l.isFree);
   if (plan.channel !== 'POS' || plan.bogoPreset) return { lines: plan.lines, applications: [] as any[], pending: [] as any[], variants: new Map<string, any>() };
   const vs: any[] = await Variant.find({ _id: { $in: paid.map((l) => l.variantId) } }, { itemId: 1 }).session(session ?? null).lean();
   const its: any[] = await Item.find({ _id: { $in: vs.map((v) => v.itemId) } }, { categoryId: 1, brandId: 1 }).session(session ?? null).lean(); const im = new Map(its.map((i) => [String(i._id), i]));
   const meta = new Map(vs.map((v) => [String(v._id), im.get(String(v.itemId))]));
   const r = await applyBogo({
-    channel: 'POS', customerId: plan.customerId, hasLoyaltyRedeem: opts.hasLoyaltyRedeem, choices: plan.bogoChoices, excluded: plan.bogoExcluded, session,
+    channel: 'POS', customerId: plan.customerId, hasLoyaltyRedeem: opts.hasLoyaltyRedeem, hasCoupon: opts.hasCoupon ?? !!plan.couponCodes?.length, choices: plan.bogoChoices, excluded: plan.bogoExcluded, session,
     lines: paid.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, categoryId: meta.get(l.variantId)?.categoryId ? String(meta.get(l.variantId).categoryId) : null, brandId: meta.get(l.variantId)?.brandId ? String(meta.get(l.variantId).brandId) : null })),
     stock: async (ids) => { const rows: any[] = await StockBalance.find({ storeId: plan.storeId, variantId: { $in: ids } }).session(session ?? null).lean(); return Object.fromEntries(rows.map((b) => [String(b.variantId), Math.max(0, b.onHand - b.reserved)])); },
   });
@@ -135,7 +158,7 @@ async function walletBalance(customerId: string, session?: Session) {
 }
 
 function planFromInput(input: any, user: AuthUser, lines: PlanLine[], cust: Awaited<ReturnType<typeof resolveCustomer>>, billDiscount: number): Plan {
-  return { channel: input.channel ?? 'POS', storeId: input.storeId, customerId: cust.id, customer: cust.snap, lines, billDiscount, billDiscountInput: input.billDiscount ?? null, notes: input.notes ?? '', dueDate: input.dueDate ? new Date(input.dueDate) : null, bogoExcluded: input.bogo?.excluded, bogoChoices: input.bogo?.choices };
+  return { channel: input.channel ?? 'POS', storeId: input.storeId, customerId: cust.id, customer: cust.snap, lines, billDiscount, billDiscountInput: input.billDiscount ?? null, notes: input.notes ?? '', dueDate: input.dueDate ? new Date(input.dueDate) : null, bogoExcluded: input.bogo?.excluded, bogoChoices: input.bogo?.choices, couponCodes: codesOf(input.coupons) };
 }
 /** Taking an offer off a bill by hand needs the approve permission. */
 function assertCanRemoveOffer(user: AuthUser, input: any) {
@@ -143,26 +166,29 @@ function assertCanRemoveOffer(user: AuthUser, input: any) {
 }
 
 /** Totals for a draft or hold bill. Nothing is reserved and no stock moves until finalize. */
-async function previewTotals(plan: Plan, session?: Session) {
+async function previewTotals(plan: Plan, session?: Session, couponDiscount = 0) {
   const gstOn = await isGstEnabled(session); const biz = await business(session);
   const supply = gstOn ? supplyFor(plan.customer.stateCode || biz.stateCode, biz.stateCode) : 'intra';
   const gross = plan.lines.reduce((a, l) => a + l.qty * l.unitPrice - l.lineDiscount, 0);
-  const calc = calcInvoice(plan.lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, rate: l.rate, hsn: l.hsn })), plan.billDiscount, { gstOn, supply });
+  const calc = calcInvoice(plan.lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, rate: l.rate, hsn: l.hsn })), plan.billDiscount + Math.min(couponDiscount, Math.max(0, gross - plan.billDiscount)), { gstOn, supply });
   return { calc, gstOn, supply, biz, gross };
 }
 const linesDoc = (plan: Plan, calc: ReturnType<typeof calcInvoice>) => plan.lines.map((l, i) => ({ ...l, ...calc.lines[i]!, discountInput: l.discountInput, gstRate: undefined, rate: l.rate }));
 
 export async function saveBill(user: AuthUser, input: any, audit: Audit, existingId?: string, version?: number) {
-  if (input.lines === undefined && existingId) { const cur: any = await SalesBill.findById(existingId).lean(); input = { ...input, lines: cur.lines.filter((l: any) => !l.isFree).map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, unitPrice: l.unitPrice, discount: l.discountInput ?? undefined })), storeId: input.storeId ?? String(cur.storeId), billDiscount: input.billDiscount ?? cur.billDiscountInput ?? undefined, channel: cur.channel, customerId: input.customerId ?? (cur.customerId ? String(cur.customerId) : undefined) }; }
+  if (input.lines === undefined && existingId) { const cur: any = await SalesBill.findById(existingId).lean(); input = { ...input, lines: cur.lines.filter((l: any) => !l.isFree).map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, unitPrice: l.unitPrice, discount: l.discountInput ?? undefined })), storeId: input.storeId ?? String(cur.storeId), billDiscount: input.billDiscount ?? cur.billDiscountInput ?? undefined, channel: cur.channel, customerId: input.customerId ?? (cur.customerId ? String(cur.customerId) : undefined), coupons: input.coupons ?? cur.couponCodes ?? [] }; }
   const date = new Date(); const gstOn = await isGstEnabled(); const biz = await business();
   const cust = await resolveCustomer(input, biz);
   const lines = await prepareLines(input.lines, date, gstOn);
   const base = lines.reduce((a, l) => a + l.qty * l.unitPrice - l.lineDiscount, 0);
   assertCanRemoveOffer(user, input);
-  const plan = planFromInput(input, user, lines, cust, discountToPaise(input.billDiscount, base));
+  let plan = planFromInput(input, user, lines, cust, discountToPaise(input.billDiscount, base));
+  plan = await identifyForCoupons(plan);
   plan.lines = (await withBogo(plan, date, {})).lines;
-  const { calc, supply } = await previewTotals(plan);
-  const fields = { channel: plan.channel, storeId: plan.storeId, customerId: plan.customerId, customer: plan.customer, placeOfSupply: plan.customer.stateCode || biz.stateCode, supply: gstOn ? supply : null, gstMode: gstOn ? 'on' : 'off',
+  // A draft keeps the codes; the coupons that pass now are shown in its totals, and every rule is checked again at finalize.
+  const cp = plan.couponCodes?.length ? await previewCoupons({ codes: plan.couponCodes, channel: 'POS', customerId: plan.customerId, lines: await couponLinesOf(plan.lines), manualDiscount: manualOf(plan) }) : null;
+  const { calc, supply } = await previewTotals(plan, undefined, cp?.total ?? 0);
+  const fields = { couponCodes: plan.couponCodes ?? [], channel: plan.channel, storeId: plan.storeId, customerId: plan.customerId, customer: plan.customer, placeOfSupply: plan.customer.stateCode || biz.stateCode, supply: gstOn ? supply : null, gstMode: gstOn ? 'on' : 'off',
     lines: linesDoc(plan, calc), billDiscountInput: plan.billDiscountInput, groups: calc.groups, totals: calc.totals, roundOff: calc.totals.roundOff, grandTotal: calc.totals.grandTotal, notes: plan.notes, dueDate: plan.dueDate, status: input.hold ? 'hold' : 'draft' };
   let doc: any;
   if (existingId) {
@@ -180,14 +206,19 @@ export async function previewBill(user: AuthUser, input: any) {
   const lines = await prepareLines(input.lines, date, gstOn);
   const base = lines.reduce((a, l) => a + l.qty * l.unitPrice - l.lineDiscount, 0);
   assertCanRemoveOffer(user, input);
-  const plan = planFromInput(input, user, lines, cust, discountToPaise(input.billDiscount, base));
+  let plan = planFromInput(input, user, lines, cust, discountToPaise(input.billDiscount, base));
+  plan = await identifyForCoupons(plan);
   const bg = await withBogo(plan, date, {});
   plan.lines = bg.lines;
-  const { calc, supply } = await previewTotals(plan);
+  // Coupons: the same engine as finalize and the online store. Here each code is reported (applied, or why not) instead of failing the preview.
+  const cp = plan.couponCodes?.length ? await previewCoupons({ codes: plan.couponCodes, channel: 'POS', customerId: plan.customerId, lines: await couponLinesOf(plan.lines), manualDiscount: manualOf(plan) }) : null;
+  const { calc, supply } = await previewTotals(plan, undefined, cp?.total ?? 0);
   const bal: any[] = await StockBalance.find({ storeId: input.storeId, variantId: { $in: lines.map((l) => l.variantId) } }).lean();
   const avail = new Map(bal.map((b) => [String(b.variantId), b.onHand - b.reserved]));
   return { gstMode: (gstOn ? 'on' : 'off') as 'on' | 'off', supply: gstOn ? supply : null, lines: linesDoc(plan, calc).map((l: any) => ({ ...l, available: avail.get(String(l.variantId)) ?? 0 })), groups: calc.groups, totals: calc.totals,
-    bogo: { applied: bg.applications.map((a: any) => ({ offerId: a.offerId, offerCode: a.offerCode, name: a.name, title: a.title, sets: a.sets, paidValue: a.paidValue, freeQty: a.freeQty, freeValue: a.freeValue })), pending: bg.pending, savings: bg.applications.reduce((x: number, a: any) => x + a.freeValue, 0) } };
+    bogo: { applied: bg.applications.map((a: any) => ({ offerId: a.offerId, offerCode: a.offerCode, name: a.name, title: a.title, sets: a.sets, paidValue: a.paidValue, freeQty: a.freeQty, freeValue: a.freeValue })), pending: bg.pending, savings: bg.applications.reduce((x: number, a: any) => x + a.freeValue, 0) },
+    coupons: { applied: (cp?.applied ?? []).map((a) => ({ couponId: a.couponId, code: a.code, name: a.name, kind: a.kind, discount: a.discount })), errors: cp?.errors ?? [], discount: cp?.total ?? 0,
+      customer: plan.customerId && plan.customerId !== cust.id ? { id: plan.customerId, name: plan.customer.name, mobile: plan.customer.mobile } : null } };
 }
 
 export async function getBill(id: string) {
@@ -209,17 +240,24 @@ export async function listBills(q: ListQuery & { channel?: string; invoiceStatus
  * Finalize in ONE transaction: check stock, take the invoice number, write the invoice and payments, write SALE ledger rows and
  * balances, update loyalty and wallet. If anything fails (for example the last piece was sold a moment ago), nothing is saved.
  */
-async function finalizeCore(user: AuthUser, plan: Plan, input: { bogo?: { excluded?: string[]; choices?: Record<string, string> }; tenders: any[]; redeemPoints?: number; approval?: any; draftId?: string; creditNoteTender?: number; walletPrepaid?: boolean; allowDue?: boolean; dueDate?: string; extraBillDiscount?: number }, audit: Audit, session: Session) {
+async function finalizeCore(user: AuthUser, plan: Plan, input: { bogo?: { excluded?: string[]; choices?: Record<string, string> }; coupons?: string[]; tenders: any[]; redeemPoints?: number; approval?: any; draftId?: string; creditNoteTender?: number; walletPrepaid?: boolean; allowDue?: boolean; dueDate?: string; extraBillDiscount?: number; presetCoupons?: { code: string; discount: number }[] }, audit: Audit, session: Session) {
   const settings = await getOperationsSettings(session);
   if (settings.requireOpenShift && plan.channel === 'POS' && !(await openShift(user, plan.storeId, session))) throw businessRule('Open a shift before billing', 'SHIFT_REQUIRED');
   const date = new Date(); const gstOn = await isGstEnabled(session); const biz = await business(session);
   const cust = plan.customerId ? await Customer.findById(plan.customerId).session(session).lean() as any : null;
   if (plan.channel === 'CNT') { if (!cust || cust.accountGroup !== 'B2B Trade' || !cust.gstin) throw badRequest('A B2B counter bill needs a B2B customer with a GSTIN', [{ path: 'customerId', message: 'GSTIN is required' }]); }
   assertCanRemoveOffer(user, input);
+  if (input.coupons !== undefined) plan = { ...plan, couponCodes: codesOf(input.coupons) };
+  if (plan.channel === 'ECM') plan = { ...plan, couponCodes: [] }; // an online order's coupon was decided (and held) at checkout
+  plan = await identifyForCoupons(plan, session);
   const bogo = await withBogo({ ...plan, bogoExcluded: (input as any).bogo?.excluded ?? plan.bogoExcluded, bogoChoices: (input as any).bogo?.choices ?? plan.bogoChoices }, date, { hasLoyaltyRedeem: !!input.redeemPoints }, session);
   plan = { ...plan, lines: bogo.lines };
   const grossBase = plan.lines.reduce((a, l) => a + l.qty * l.unitPrice - l.lineDiscount, 0);
+  // The manual discount limit covers what the cashier typed. A coupon is checked by its own rules, never by the cashier's limit.
   if (plan.channel !== 'ECM') await checkDiscount(user, plan.lines.reduce((a, l) => a + l.qty * l.unitPrice, 0), plan.lines.reduce((a, l) => a + l.lineDiscount, 0) + plan.billDiscount, input.approval, audit);
+  // Coupons: every rule again, inside this transaction, so what is redeemed below is exactly what was checked.
+  const cpn = plan.couponCodes?.length ? await evaluateCoupons({ codes: plan.couponCodes, channel: 'POS', customerId: plan.customerId, lines: await couponLinesOf(plan.lines, session), manualDiscount: manualOf(plan), session }) : { applied: [], total: 0 };
+  const couponDiscount = Math.min(cpn.total, Math.max(0, grossBase - plan.billDiscount));
 
   let redeem = 0;
   if (input.redeemPoints) {
@@ -228,10 +266,10 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { bogo?: { exclud
     if (!plan.customerId) throw badRequest('Choose a customer to redeem points', [{ path: 'redeemPoints', message: 'Customer required' }]);
     if (input.redeemPoints < L.minRedeem) throw businessRule(`The minimum to redeem is ${L.minRedeem} points`, 'BELOW_MIN_REDEEM');
     if (input.redeemPoints > (await loyaltyBalance(plan.customerId, session))) throw businessRule('Not enough loyalty points', 'INSUFFICIENT_POINTS');
-    redeem = Math.min(input.redeemPoints * L.pointValuePaise, grossBase - plan.billDiscount);
+    redeem = Math.min(input.redeemPoints * L.pointValuePaise, grossBase - plan.billDiscount - couponDiscount);
   }
   const supply = gstOn ? supplyFor(plan.customer.stateCode || biz.stateCode, biz.stateCode) : 'intra';
-  const calc = calcInvoice(plan.lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, rate: l.rate, hsn: l.hsn })), plan.billDiscount + redeem + (input.extraBillDiscount ?? 0), { gstOn, supply });
+  const calc = calcInvoice(plan.lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, rate: l.rate, hsn: l.hsn })), plan.billDiscount + couponDiscount + redeem + (input.extraBillDiscount ?? 0), { gstOn, supply });
   const grand = calc.totals.grandTotal;
 
   // payments: one or more tenders; the amount paid equals the grand total, unless credit is used (B2B only, within the credit limit)
@@ -274,10 +312,12 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { bogo?: { exclud
     lines: lines.map((l) => ({ itemCode: l.itemCode, description: l.description, hsn: l.hsn, qty: l.qty, mrp: l.mrp, rate: l.unitPrice, discount: l.lineDiscount + l.billDiscountShare, net: l.net, isFree: !!l.isFree, offer: l.bogoOfferName ?? null, freeValue: l.freeValue ?? 0, gstRate: gstOn ? l.rate : null, taxable: gstOn ? l.taxable : null, cgst: gstOn ? l.cgst : null, sgst: gstOn ? l.sgst : null, igst: gstOn ? l.igst : null })),
     groups: calc.groups, totals: gstOn ? calc.totals : { gross: calc.totals.gross, discount: calc.totals.discount, grandTotal: grand }, tenders, creditDue: credit, barcode: invoiceNumber,
     bogo: bogoSummary(lines),
+    coupons: cpn.applied.length ? cpn.applied.map((a) => ({ code: a.code, name: a.name, discount: a.discount })) : (input.presetCoupons ?? []).filter((c) => c.code),
+    couponDiscount: cpn.applied.length ? couponDiscount : (input.presetCoupons ?? []).reduce((a, c) => a + (c.discount ?? 0), 0),
   };
   const fields: any = { invoiceNumber, status: 'finalized', channel: plan.channel, storeId: plan.storeId, cashierId: user.id, shiftId: shift?._id, customerId: plan.customerId, customer: plan.customer, placeOfSupply: snapshot.placeOfSupply, supply: gstOn ? supply : null, gstMode: gstOn ? 'on' : 'off',
     lines: lines.map((l) => ({ ...l, rate: l.rate })), billDiscountInput: plan.billDiscountInput, groups: calc.groups, totals: calc.totals, roundOff: calc.totals.roundOff, grandTotal: grand, tenders, creditDue: credit, dueDate: plan.dueDate ?? (input.dueDate ? new Date(input.dueDate) : credit > 0 ? new Date(date.getTime() + 30 * 86400000) : null),
-    bogo: snapshot.bogo, loyaltyEarned: earn, loyaltyRedeemed: input.redeemPoints ?? 0, notes: plan.notes, snapshot, orderNumber: plan.orderNumber, exchangeOfReturnId: plan.exchangeOfReturnId, finalizedAt: date };
+    bogo: snapshot.bogo, couponCodes: plan.couponCodes ?? [], coupons: cpn.applied.length ? cpn.applied.map((a) => ({ couponId: a.couponId, code: a.code, name: a.name, kind: a.kind, discount: a.discount })) : snapshot.coupons, couponDiscount: snapshot.couponDiscount, loyaltyEarned: earn, loyaltyRedeemed: input.redeemPoints ?? 0, notes: plan.notes, snapshot, orderNumber: plan.orderNumber, exchangeOfReturnId: plan.exchangeOfReturnId, finalizedAt: date };
   let id: string;
   if (input.draftId) {
     const r = await SalesBill.findOneAndUpdate({ _id: input.draftId, status: { $in: ['draft', 'hold'] } }, { $set: fields, $inc: { version: 1 } }, { new: true, session }).lean() as any;
@@ -290,6 +330,7 @@ async function finalizeCore(user: AuthUser, plan: Plan, input: { bogo?: { exclud
     const usages = await recordUsage({ session, channel: 'POS', applications: bogo.applications, variants: bogo.variants, customerId: plan.customerId, storeId: plan.storeId, billId: id, invoiceNumber, costOf: (v) => lines.find((x) => x.variantId === v)?.unitCostAtSale ?? 0 });
     await recordFreeMovements(usages, { session, storeId: plan.storeId, docType: 'POS', docNumber: invoiceNumber });
   }
+  if (cpn.applied.length) await reserveCoupons({ session, status: 'redeemed', channel: 'POS', applied: cpn.applied, customerId: plan.customerId, customer: plan.customer, storeId: plan.storeId, billId: id, invoiceNumber, grossAmount: grossBase, orderAmount: grand, userId: user.id });
   if (walletUse > 0 && !input.walletPrepaid) await WalletLedger.create([{ customerId: plan.customerId, amount: -walletUse, type: 'DEBIT', docType: 'INVOICE', docNumber: invoiceNumber }], { session });
   if (input.redeemPoints) await LoyaltyLedger.create([{ customerId: plan.customerId, points: -input.redeemPoints, type: 'REDEEM', docType: 'INVOICE', docNumber: invoiceNumber }], { session });
   if (earn > 0) await LoyaltyLedger.create([{ customerId: plan.customerId, points: earn, type: 'EARN', docType: 'INVOICE', docNumber: invoiceNumber }], { session });
@@ -301,7 +342,7 @@ export async function finalizeBill(user: AuthUser, id: string, input: any, audit
     const b: any = await SalesBill.findById(id).session(session).lean();
     if (!b) throw notFound('Bill');
     if (!['draft', 'hold'].includes(b.status)) throw businessRule('This bill is already finalized', 'ALREADY_FINALIZED');
-    const plan: Plan = { channel: b.channel, storeId: String(b.storeId), customerId: b.customerId ? String(b.customerId) : undefined, customer: b.customer, billDiscount: 0, billDiscountInput: b.billDiscountInput, notes: b.notes, dueDate: b.dueDate,
+    const plan: Plan = { channel: b.channel, storeId: String(b.storeId), customerId: b.customerId ? String(b.customerId) : undefined, customer: b.customer, billDiscount: 0, billDiscountInput: b.billDiscountInput, notes: b.notes, dueDate: b.dueDate, couponCodes: b.couponCodes ?? [],
       lines: b.lines.filter((l: any) => !l.isFree).map((l: any) => ({ variantId: String(l.variantId), itemCode: l.itemCode, description: l.description, hsn: l.hsn ?? '', size: l.size ?? null, qty: l.qty, mrp: l.mrp, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, discountInput: l.discountInput, rate: l.rate ?? null, unitCostAtSale: 0 })) };
     plan.billDiscount = (b.lines as any[]).reduce((a, l) => a + (l.billDiscountShare ?? 0), 0);
     // refresh the rates at the bill date; prices stay as saved on the draft
@@ -338,7 +379,7 @@ export async function createInbound(user: AuthUser, input: any, audit: Audit, se
   const plan: Plan = { channel: 'ECM', storeId: String(store._id), customerId: cust.id, customer: { ...cust.snap, address: input.shipTo || cust.snap.address }, lines, billDiscount: 0, billDiscountInput: null, notes: `Online order ${input.orderNumber}`, orderNumber: input.orderNumber, bogoPreset: true };
   let shippingNote = '';
   if (input.shippingCharge > 0) shippingNote = `Shipping ${input.shippingCharge}`;
-  const run = (s: Session) => finalizeCore(user, { ...plan, notes: `${plan.notes}${shippingNote ? ` | ${shippingNote}` : ''}` }, { tenders: input.tenders, walletPrepaid: input.walletPrepaid, extraBillDiscount: couponDiscount }, audit, s);
+  const run = (s: Session) => finalizeCore(user, { ...plan, notes: `${plan.notes}${shippingNote ? ` | ${shippingNote}` : ''}` }, { tenders: input.tenders, walletPrepaid: input.walletPrepaid, extraBillDiscount: couponDiscount, presetCoupons: input.coupon?.code ? [{ code: input.coupon.code, discount: couponDiscount }] : [] }, audit, s);
   // The shipping charge is part of what the customer paid, so the tenders must cover goods + shipping.
   const goods = calcInvoice(lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, lineDiscount: l.lineDiscount, rate: l.rate, hsn: l.hsn })), couponDiscount, { gstOn, supply: 'intra' }).totals.grandTotal;
   const paid = input.tenders.reduce((a: number, t: any) => a + t.amount, 0);
@@ -453,7 +494,11 @@ export async function createReturn(user: AuthUser, input: any, audit: Audit) {
     const b: any = input.invoiceId ? await SalesBill.findById(input.invoiceId).session(session) : await SalesBill.findOne({ invoiceNumber: input.invoiceNumber }).session(session);
     if (!b) throw notFound('Invoice');
     if (b.status !== 'finalized') throw businessRule(`This invoice is ${b.status}`, 'BAD_STATUS');
-    return doReturn(user, b.toObject(), input, {}, audit, session);
+    const rid = await doReturn(user, b.toObject(), input, {}, audit, session);
+    // A bill that has now come back in full and been refunded follows the coupon's refund restoration rule.
+    const after: any = await SalesBill.findById(b._id, { lines: 1, orderNumber: 1 }).session(session).lean();
+    if ((after.lines as any[]).every((l) => (l.returnedQty ?? 0) >= l.qty)) await restoreCoupons({ billId: String(b._id), orderNumber: after.orderNumber }, 'refund', `Fully returned (${b.invoiceNumber})`, session, user.id);
+    return rid;
   });
   const r: any = await SalesReturn.findById(id).lean();
   audit({ entity: 'credit_note', entityId: id, action: r.exchangeInvoiceId ? 'exchange' : 'return', after: { creditNoteNumber: r.creditNoteNumber, refundTotal: r.refundTotal, refunds: r.refunds } });
@@ -466,6 +511,7 @@ export async function cancelInvoice(user: AuthUser, id: string, note: string, au
     if (b.status !== 'finalized') throw businessRule(`This invoice is ${b.status}`, 'BAD_STATUS');
     const rid2 = await doReturn(user, b.toObject(), { reason: 'other', note, refundTo }, { cancel: true }, audit, session);
     await reverseUsage({ billId: String(b._id), orderNumber: b.orderNumber }, 'Invoice cancelled', session);
+    await restoreCoupons({ billId: String(b._id), orderNumber: b.orderNumber }, 'cancel', `Invoice ${b.invoiceNumber} cancelled`, session, user.id);
     return rid2;
   });
   const r: any = await SalesReturn.findById(rid).lean();

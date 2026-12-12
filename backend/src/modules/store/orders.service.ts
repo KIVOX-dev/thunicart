@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { Address, Customer, Order, Store, User, Variant, WalletLedger, CouponUse, Coupon, WebhookEvent, SalesBill, StockLedger } from '../../models';
+import { Address, Customer, Order, Store, User, Variant, WalletLedger, WebhookEvent, SalesBill, StockLedger } from '../../models';
 import { AppError, badRequest, businessRule, conflict, forbidden, notFound } from '../../lib/errors';
 import { withTransaction } from '../../lib/transaction';
 import { nextNumber } from '../../lib/numberSeries';
@@ -14,6 +14,7 @@ import type { AuditEntry } from '../../middleware/audit';
 import { availability, clearCart, notify, pincodeInfo, priceCart, sellableStores, setMobile, storeSettings, walletBalance } from './store.service';
 import { cancelInvoice, createInbound, createReturn } from '../sales/sales.service';
 import { recordUsage, reverseUsage } from '../bogo/bogo.apply';
+import { attachCouponInvoice, redeemOrderCoupons, reserveCoupons, restoreCoupons } from '../coupons/coupon.engine';
 import { StockBalance } from '../../models';
 import { homeStateCodeOf } from './helpers';
 
@@ -62,7 +63,7 @@ async function abandonOrder(id: string, note: string, by: string) {
   await withTransaction(async (session) => {
     const o: any = await Order.findOne({ _id: id, status: { $in: ['created', 'payment_pending'] } }).session(session);
     if (!o) return;
-    await releaseHold(o, session); await refundWallet(o, session, note); await reverseUsage({ orderNumber: o.orderNumber }, 'Order abandoned', session); pushTimeline(o, 'cancelled', by, note);
+    await releaseHold(o, session); await refundWallet(o, session, note); await reverseUsage({ orderNumber: o.orderNumber }, 'Order abandoned', session); await restoreCoupons({ orderNumber: o.orderNumber }, 'cancel', 'Order abandoned', session); pushTimeline(o, 'cancelled', by, note);
     o.holdExpiresAt = null; await o.save({ session });
   });
 }
@@ -131,6 +132,8 @@ export async function checkoutStart(customerId: string, input: any, audit: Audit
       const cv: any[] = await (await import('../../models')).Variant.find({ _id: { $in: priced.lines.map((l) => l.variantId) } }, { baseCost: 1 }).session(session).lean(); const cost = new Map(cv.map((v) => [String(v._id), v.baseCost ?? 0]));
       await recordUsage({ session, channel: 'ONLINE', applications: priced._bogo.applications, variants: priced._bogo.variants, customerId, storeId, orderNumber, costOf: (v) => cost.get(v) ?? 0 });
     }
+    // The coupon use is held now (guarded, so the last use cannot be sold twice) and becomes a redemption when the payment is confirmed.
+    if (priced._coupons?.length) await reserveCoupons({ session, status: 'reserved', channel: 'ONLINE', applied: priced._coupons, customerId, customer: { name: me?.name, mobile: input.mobile }, storeId, orderId: String(o!._id), orderNumber, grossAmount: priced.subtotal, orderAmount: total });
     return String(o!._id);
   });
   audit({ entity: 'online_order', entityId: id, action: 'checkout_start', after: { orderNumber, total, wallet, payable, method } });
@@ -172,7 +175,7 @@ export async function confirmOrder(id: string, by: string, note: string, audit: 
     if (paymentId) o.razorpayPaymentId = paymentId;
     if (o.paymentMethod !== 'cod') await makeInvoice(o, sys, session, audit);
     pushTimeline(o, 'confirmed', by, note); o.holdExpiresAt = o.paymentMethod === 'cod' ? null : o.holdExpiresAt;
-    if (o.coupon?.code) { const c: any = await Coupon.findOneAndUpdate({ code: o.coupon.code }, { $inc: { usedCount: 1 } }, { session, new: true }); if (c) await CouponUse.create([{ couponId: c._id, customerId: o.customerId, orderId: o._id }], { session }); }
+    await redeemOrderCoupons(o, session);
     await o.save({ session });
   });
   const o: any = await Order.findById(id).lean();
@@ -187,9 +190,10 @@ async function makeInvoice(o: any, sys: AuthUser, session: mongoose.ClientSessio
   const inv: any = await createInbound(sys, {
     orderNumber: o.orderNumber, storeId: String(o.storeId), customerId: String(o.customerId), customer: { name: o.address.name, mobile: o.mobile, stateCode: o.address.stateCode, address: [o.address.line1, o.address.city, o.address.pincode].join(', ') },
     lines: o.lines.map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, unitPrice: l.unitPrice, discountAmount: 0, ...(l.isFree ? { isFree: true, bogoOfferId: l.bogoOfferId, bogoOfferName: l.bogoOfferName, freeValue: l.freeValue } : {}) })), shippingCharge: o.shipping + o.codFee, tenders, shipTo: [o.address.line1, o.address.city, o.address.pincode].join(', '),
-    couponDiscount: o.couponDiscount, walletPrepaid: true,
+    couponDiscount: o.couponDiscount, coupon: o.coupon?.code ? { code: o.coupon.code, discount: o.couponDiscount } : undefined, walletPrepaid: true,
   }, audit, session);
   o.invoiceId = inv.id; o.invoiceNumber = inv.invoiceNumber; void me;
+  await attachCouponInvoice(o.orderNumber, inv.id, inv.invoiceNumber, session);
 }
 
 // ---------------- webhooks ----------------
@@ -268,7 +272,7 @@ export async function cancelOrder(id: string, by: string, note: string, audit: A
   if (!['created', 'payment_pending', 'confirmed', 'packed'].includes(o0.status)) throw businessRule(`An order that is ${o0.status.replace(/_/g, ' ')} cannot be cancelled`, 'ILLEGAL_TRANSITION');
   if (['created', 'payment_pending'].includes(o0.status) || (o0.paymentMethod === 'cod' && !o0.invoiceId)) {
     await withTransaction(async (session) => {
-      const o: any = await Order.findById(id).session(session); await releaseHold(o, session); await refundWallet(o, session, note); await reverseUsage({ orderNumber: o.orderNumber }, 'Order cancelled', session);
+      const o: any = await Order.findById(id).session(session); await releaseHold(o, session); await refundWallet(o, session, note); await reverseUsage({ orderNumber: o.orderNumber }, 'Order cancelled', session); await restoreCoupons({ orderNumber: o.orderNumber }, 'cancel', 'Order cancelled', session);
       pushTimeline(o, 'cancelled', by, note); await o.save({ session });
     });
   } else {

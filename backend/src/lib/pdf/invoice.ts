@@ -49,6 +49,7 @@ export function thermalLines(s: any, n: number): { text: string; bold?: boolean 
     rule();
   }
   push(lr('Gross Total:', r2(T.gross), n));
+  for (const c of s.coupons ?? []) push(lr(`Coupon ${c.code}:`, `-${r2(c.discount)}`, n));
   push(lr('Total Discount:', `-${r2(T.discount)}`, n));
   if (gst) { push(lr('Total GST Included:', r2(T.tax), n)); if (T.roundOff) push(lr('Round off:', r2(T.roundOff), n)); }
   push(lr('GRAND TOTAL:', `Rs ${r2(T.grandTotal)}`, n), true);
@@ -121,7 +122,7 @@ async function renderA4(s: any): Promise<Buffer> {
   y += 6; doc.moveTo(36, y).lineTo(36 + W, y).stroke('#999'); y += 6;
   if (s.bogo?.applied?.length) { doc.font('Helvetica-Bold').fontSize(8.5).text(`BOGO OFFER APPLIED: ${s.bogo.applied.map((a: any) => `${a.name} (${a.freeQty} free)`).join(', ')}. You saved Rs ${r2(s.bogo.savings)}`, 36, y, { width: 300 }); y += 26; }
   const kv = (k: string, v: string, bold = false) => { doc.font(bold ? 'Helvetica-Bold' : 'Helvetica').fontSize(bold ? 10 : 8.5).text(k, 340, y, { width: 120 }).text(v, 460, y, { width: 99, align: 'right' }); y += bold ? 16 : 13; };
-  kv('Gross total', r2(T.gross)); kv('Total discount', `-${r2(T.discount)}`);
+  kv('Gross total', r2(T.gross)); for (const c of s.coupons ?? []) kv(`Coupon ${c.code}`, `-${r2(c.discount)}`); kv('Total discount', `-${r2(T.discount)}`);
   if (gst) { kv('Taxable value', r2(T.taxable)); if (T.igst) kv('IGST', r2(T.igst)); else { kv('CGST', r2(T.cgst)); kv('SGST', r2(T.sgst)); } if (T.roundOff) kv('Round off', r2(T.roundOff)); }
   kv('GRAND TOTAL', `Rs ${r2(T.grandTotal)}`, true);
   if (gst && s.groups?.length) {

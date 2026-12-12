@@ -15,6 +15,7 @@ export const MODULES = [
   { key: 'orders', label: 'Online store: orders' },
   { key: 'cms', label: 'Online store: banners and content' },
   { key: 'bogo', label: 'BOGO offers' },
+  { key: 'coupons', label: 'Coupon codes' },
   { key: 'settings', label: 'Settings' },
   { key: 'users', label: 'Users' },
   { key: 'roles', label: 'Roles' },

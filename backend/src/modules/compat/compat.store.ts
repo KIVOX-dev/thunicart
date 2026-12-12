@@ -3,13 +3,14 @@ import { storage } from '../../adapters/storage';
 import { ok, real, relay } from './compat';
 import { artTypeFor, garmentSvg } from './compat.art';
 import { posterSvg } from './compat.poster';
+import { registerOrderCompat } from './compat.orders';
 import { Item, Variant } from '../../models';
 import { priceCart, storeSettings } from '../store/store.service';
 
 /**
  * Catalogue adapters for the storefront (it calls /catalog/* and /cms/*; the API serves /store/*). Mounted under /shop/api/v1.
  * Also serves product photos from the private media bucket at /media/<key>, so the bucket does not have to be public.
- * Cart, checkout, login and orders are not adapted yet. See docs/frontend-backend-gap.md.
+ * Checkout and orders (also for guests) are adapted in compat.orders.ts. See docs/frontend-backend-gap.md.
  */
 export const SHOP_PREFIX = '/shop';
 const PRICE_RANGES = [{ key: 'u500', label: 'Under Rs 500', min: 0, max: 49999 }, { key: '500-1000', label: 'Rs 500 to Rs 1,000', min: 50000, max: 100000 }, { key: '1000-1500', label: 'Rs 1,000 to Rs 1,500', min: 100001, max: 150000 }, { key: '1500+', label: 'Above Rs 1,500', min: 150001, max: undefined as number | undefined }];
@@ -183,6 +184,8 @@ export function registerStoreCompat(app: FastifyInstance) {
       bogo: priced.bogo ?? { applied: [], pending: [], savings: 0, skipped: [] },
     });
   });
+
+  registerOrderCompat(app, P, img);
 
   // BOGO offer cards for the storefront. Public, read only; the cart engine does all the pricing.
   const offerOut = (req: FastifyRequest, o: any) => { const slot = (x: any) => ({ ...x, image: x.image ? img(req, x.image) : '', name: niceName(x.name), size: niceSize(x.size) }); return { ...o, buy: o.buy.map(slot), free: o.free.map(slot), banner: o.bannerKey ? img(req, o.bannerKey) : '', thumb: o.thumbKey ? img(req, o.thumbKey) : '' }; };

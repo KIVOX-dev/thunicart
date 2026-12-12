@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { objectId, patchOf } from './common';
 import { PRINT_SIZES } from '../constants';
+import { couponCodeInput } from './coupons';
 
 const money = z.number().int().min(0);
 export const TENDER_MODES = ['cash', 'upi', 'card', 'wallet', 'bank_transfer', 'credit', 'credit_note', 'razorpay'] as const;
@@ -25,6 +26,8 @@ export const posBillBody = z.object({
   channel: z.enum(['POS', 'CNT']).default('POS'), storeId: objectId, customerId: objectId.optional(), customer: customerSnapshotInput.optional(),
   lines: z.array(saleLineBody).min(1).max(200), billDiscount: discountInput.optional(), hold: z.boolean().default(false), notes: z.string().trim().max(300).default(''),
   dueDate: z.string().datetime().optional(), bogo: bogoInput.optional(),
+  /** Coupon codes the cashier applied. The server checks every rule and works out the discount; no amount is ever sent. */
+  coupons: z.array(couponCodeInput).max(3).optional(),
 });
 export const posBillUpdateBody = patchOf(posBillBody);
 export const approvalBody = z.object({ pin: z.string().min(4).max(20) });
@@ -34,6 +37,8 @@ export const finalizeBody = z.object({
   allowDue: z.boolean().optional(), dueDate: z.string().datetime().optional(),
   /** Loyalty points to redeem (counts as a discount line). Needs loyalty rules switched on in Settings. */
   redeemPoints: z.number().int().min(0).optional(), bogo: bogoInput.optional(),
+  /** Coupon codes, when they differ from the ones saved on the draft. Checked again and redeemed in the finalize transaction. */
+  coupons: z.array(couponCodeInput).max(3).optional(),
 });
 export const b2bInvoiceBody = posBillBody.omit({ hold: true, channel: true }).extend({ customerId: objectId, tenders: z.array(tenderBody).max(6).default([]), approval: approvalBody.optional(), dueDate: z.string().datetime().optional() });
 export const shiftOpenBody = z.object({ storeId: objectId, openingCash: money });

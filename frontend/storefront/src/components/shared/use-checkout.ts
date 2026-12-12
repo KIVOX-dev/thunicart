@@ -44,7 +44,7 @@ export function useCheckout() {
     setErrors({}); setBanner(null); setPlacing(true);
     const address = chosen ?? form;
     try {
-      const order = await capi<Order>('POST', '/orders', { lines: cart.lines, address, email: user ? undefined : email, coupon: cart.pricing?.coupon?.code ?? null, useWallet: cart.useWallet, method }, { idempotencyKey: key.current });
+      const order = await capi<Order>('POST', '/orders', { lines: cart.lines, address, email: user ? undefined : email, coupon: cart.pricing?.coupon?.code ?? null, useWallet: cart.useWallet, bogoChoices: cart.bogoChoices, method }, { idempotencyKey: key.current });
       cart.clear();
       key.current = newKey();
       router.push(order.status === 'pending-payment' ? `/order/${order.id}?pay=1` : `/order/${order.id}`);

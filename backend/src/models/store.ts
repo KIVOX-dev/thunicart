@@ -26,17 +26,35 @@ export const Cart = defineModel('Cart', 'carts', {
   touchedAt: { type: Date, default: Date.now },
 }, [[{ cookieId: 1 }, { unique: true, partialFilterExpression: { cookieId: { $type: 'string' } } }], [{ customerId: 1 }, { unique: true, partialFilterExpression: { customerId: { $type: 'objectId' } } }], [{ touchedAt: 1 }, { expireAfterSeconds: 30 * 86400 }]]);
 
+/**
+ * One coupon, for the online store, the counter or both. The validation and discount rules live in one place
+ * (modules/coupons/coupon.engine.ts) and every channel calls it. Assignments and per-customer counters are in coupon_customers,
+ * every redemption is a row in coupon_usage (models/coupons.ts).
+ */
 export const Coupon = defineModel('Coupon', 'coupons', {
-  code: { type: String, required: true }, type: { type: String, enum: ['flat', 'percent', 'buy_x_get_y', 'first_order'], required: true },
+  code: { type: String, required: true }, name: { type: String, default: '' }, description: { type: String, default: '' },
+  /** general: any eligible customer. individual: only the customers assigned in coupon_customers. */
+  kind: { type: String, enum: ['general', 'individual'], default: 'general' },
+  type: { type: String, enum: ['flat', 'percent', 'buy_x_get_y', 'first_order'], required: true },
   value: { type: Number, default: 0 }, // flat paise, or percent
   maxDiscount: { ...money, default: null }, // cap for percent
   buyQty: { type: Number, default: 0 }, getQty: { type: Number, default: 0 },
   firstOrderKind: { type: String, enum: ['flat', 'percent'], default: 'percent' },
   startsAt: { type: Date, default: null }, endsAt: { type: Date, default: null }, minCartValue: { ...money },
   usageLimitTotal: { type: Number, default: 0 }, usageLimitPerCustomer: { type: Number, default: 0 },
+  channels: { type: [{ type: String, enum: ['POS', 'ONLINE'] }], default: ['POS', 'ONLINE'] },
   includeCategoryIds: [{ ...oid('Category') }], excludeCategoryIds: [{ ...oid('Category') }], includeBrandIds: [{ ...oid('Brand') }], excludeBrandIds: [{ ...oid('Brand') }],
-  stackable: { type: Boolean, default: false }, active: { type: Boolean, default: true }, usedCount: { type: Number, default: 0 },
-}, [[{ code: 1 }, { unique: true }]]);
+  includeVariantIds: [{ ...oid('Variant') }], excludeVariantIds: [{ ...oid('Variant') }],
+  /** May be used together with another coupon or a manual discount on the same bill. `stackable` is the older name, kept in step. */
+  allowCombination: { type: Boolean, default: false }, stackable: { type: Boolean, default: false },
+  /** Restoration rules: give the use back when the order or invoice is cancelled, or when the bill is fully returned and refunded. */
+  restoreOnCancel: { type: Boolean, default: true }, restoreOnRefund: { type: Boolean, default: false },
+  active: { type: Boolean, default: true },
+  /** Uses taken: redeemed plus reserved by orders still waiting for payment. Moved only with a guarded update inside a transaction. */
+  usedCount: { type: Number, default: 0 },
+  createdBy: { ...oid('User') }, updatedBy: { ...oid('User') },
+}, [[{ code: 1 }, { unique: true }], [{ kind: 1, active: 1 }], [{ active: 1, startsAt: 1, endsAt: 1 }], [{ createdAt: -1 }]], { minimize: false });
+/** The first version's redemption log. Still read by the migration that copies it into coupon_usage; no longer written. */
 export const CouponUse = defineModel('CouponUse', 'coupon_uses', { couponId: { ...oid('Coupon', true) }, customerId: { ...oid('Customer', true) }, orderId: { ...oid('Order') }, at: { type: Date, default: Date.now } }, [[{ couponId: 1, customerId: 1 }]], { timestamps: false });
 
 export const StoreSettings = defineModel('StoreSettings', 'store_settings', {

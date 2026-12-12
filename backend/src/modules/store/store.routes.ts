@@ -1,12 +1,12 @@
 import { z } from 'zod';
 import {
-  addressBody, addressDto, adminOrderPatchBody, adminOrderQuery, bannerBody, blogBody, cancelOrderBody, cartAddBody, cartCouponBody, cartPatchBody, checkoutPayBody, checkoutStartBody, cmsPageBody, couponBody,
+  addressBody, addressDto, adminOrderPatchBody, adminOrderQuery, bannerBody, blogBody, cancelOrderBody, cartAddBody, cartCouponBody, cartPatchBody, checkoutPayBody, checkoutStartBody, cmsPageBody,
   customerSession, googleBody, passwordLoginBody, setPasswordBody, idParam, listQuery, looseDto, objectId, okResponse, orderReturnBody, otpSendBody, otpVerifyBody, productsQuery, profileBody, returnDecisionBody, returnRefundBody, storeSettingsBody, homeLayoutBody, wishlistBody, patchOf } from '@thunikart/shared';
 import { defineRoute } from '../../lib/route';
 import { crudRoutes } from '../../lib/crud';
 import { AppError } from '../../lib/errors';
 import { config } from '../../config/env';
-import { Banner, BlogPost, CmsPage, Coupon, StoreSettings } from '../../models';
+import { Banner, BlogPost, CmsPage, StoreSettings } from '../../models';
 import { shippingWebhookToken } from '../../adapters/shipping';
 import { STORE_COOKIE, STORE_REFRESH_SECONDS } from '../../middleware/customerAuth';
 import * as svc from './store.service';
@@ -99,7 +99,7 @@ const orderRoutes = [
 ];
 
 const adminRoutes = [
-  ...crudRoutes({ path: '/coupons', tag: 'Admin store', label: 'coupon', module: 'cms', model: Coupon, body: couponBody, updateBody: patchOf(couponBody), dto: looseDto, toDto: (d: any) => ({ id: String(d._id), ...d, _id: undefined, __v: undefined, version: undefined }), searchFields: ['code'], sortable: ['code', 'createdAt'], defaultSort: { createdAt: -1 }, prepare: (i: any) => ({ ...i, ...(i.startsAt !== undefined ? { startsAt: i.startsAt ? new Date(i.startsAt) : null } : {}), ...(i.endsAt !== undefined ? { endsAt: i.endsAt ? new Date(i.endsAt) : null } : {}) }) }),
+  // Coupons are managed by the coupons module (modules/coupons): one engine for the online store and the counter.
   ...crudRoutes({ path: '/banners', tag: 'Admin store', label: 'banner', module: 'cms', model: Banner, body: bannerBody, updateBody: patchOf(bannerBody), dto: looseDto, toDto: (d: any) => ({ id: String(d._id), title: d.title, imageKey: d.imageKey, link: d.link, order: d.order, active: d.active, startsAt: d.startsAt ?? null, endsAt: d.endsAt ?? null }), searchFields: ['title'], sortable: ['order'], defaultSort: { order: 1 }, prepare: (i: any) => ({ ...i, ...(i.startsAt !== undefined ? { startsAt: i.startsAt ? new Date(i.startsAt) : null } : {}), ...(i.endsAt !== undefined ? { endsAt: i.endsAt ? new Date(i.endsAt) : null } : {}) }) }),
   ...crudRoutes({ path: '/cms/pages', tag: 'Admin store', label: 'page', module: 'cms', model: CmsPage, body: cmsPageBody, updateBody: patchOf(cmsPageBody), dto: looseDto, toDto: (d: any) => ({ id: String(d._id), slug: d.slug, title: d.title, body: d.body, seoTitle: d.seoTitle, seoDescription: d.seoDescription, active: d.active }), searchFields: ['slug', 'title'], sortable: ['slug'], defaultSort: { slug: 1 } }),
   ...crudRoutes({ path: '/blog', tag: 'Admin store', label: 'post', module: 'cms', model: BlogPost, body: blogBody, updateBody: patchOf(blogBody), dto: looseDto, toDto: (d: any) => ({ id: String(d._id), slug: d.slug, title: d.title, body: d.body, kind: d.kind, coverKey: d.coverKey, publishedAt: d.publishedAt ?? null, active: d.active, seoTitle: d.seoTitle, seoDescription: d.seoDescription }), searchFields: ['slug', 'title'], sortable: ['publishedAt'], defaultSort: { publishedAt: -1 }, prepare: (i: any) => ({ ...i, ...(i.publishedAt !== undefined ? { publishedAt: i.publishedAt ? new Date(i.publishedAt) : null } : {}) }) }),

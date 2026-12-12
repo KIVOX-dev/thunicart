@@ -2,7 +2,7 @@ import { createHash, randomInt } from 'node:crypto';
 import argon2 from 'argon2';
 import mongoose from 'mongoose';
 import { config } from '../../config/env';
-import { Address, Banner, BlogPost, Brand, Cart, Category, CmsPage, Coupon, CouponUse, Customer, CustomerOtp, Item, Order, StockBalance, StockLedger, Store, StoreSession, StoreSettings, Variant, Wishlist, WalletLedger } from '../../models';
+import { Address, Banner, BlogPost, Brand, Cart, Category, CmsPage, Customer, CustomerOtp, Item, Order, StockBalance, StockLedger, Store, StoreSession, StoreSettings, Variant, Wishlist, WalletLedger } from '../../models';
 import { AppError, businessRule, conflict, forbidden, notFound, unauthorized } from '../../lib/errors';
 import { rateLimitHit } from '../../middleware/rateLimit';
 import { email as mailer, brandedMail } from '../../adapters/email';
@@ -18,6 +18,7 @@ import { resolveGstRate } from '../../lib/gstRate';
 import { divRoundHalfUp } from '../../lib/money';
 import { slugify } from '../../lib/crud';
 import { applyBogo } from '../bogo/bogo.apply';
+import { evaluateCoupons } from '../coupons/coupon.engine';
 
 const pepper = () => config().JWT_REFRESH_SECRET;
 const hashCode = (email: string, code: string) => createHash('sha256').update(`${pepper()}:otp:${email}:${code}`).digest('hex');
@@ -308,7 +309,7 @@ async function mergeGuestCart(cookieId: string, customerId: string) {
   mine.couponCode ??= g.couponCode; mine.touchedAt = new Date(); await mine.save(); await Cart.deleteOne({ _id: g._id });
 }
 
-export interface PricedCart { lines: any[]; subtotal: number; couponDiscount: number; coupon: { code: string; discount: number; message: string } | null; goodsTotal: number; gstMode: 'on' | 'off'; taxSplit: any; unavailable: { variantId: string; itemCode: string; wanted: number; available: number }[];
+export interface PricedCart { lines: any[]; subtotal: number; couponDiscount: number; coupon: { code: string; discount: number; message: string; couponId?: string; name?: string } | null; _coupons?: import('../coupons/coupon.engine').AppliedCoupon[]; goodsTotal: number; gstMode: 'on' | 'off'; taxSplit: any; unavailable: { variantId: string; itemCode: string; wanted: number; available: number }[];
   /** BOGO: what the engine gave free (already in `lines` at 0), the choices still waiting, and the saving. */
   bogo: { applied: any[]; pending: any[]; savings: number; skipped: any[] }; _bogo?: { applications: any[]; variants: Map<string, any> } }
 
@@ -325,7 +326,9 @@ export async function priceCart(items: { variantId: string; qty: number }[], cou
   }
   const subtotal = lines.reduce((s, l) => s + l.lineTotal, 0);
   let coupon: PricedCart['coupon'] = null; let couponDiscount = 0;
-  if (couponCode) { const r = await evaluateCoupon(couponCode, lines, subtotal, customerId); couponDiscount = r.discount; coupon = { code: r.code, discount: r.discount, message: r.message }; }
+  // The one coupon engine (the counter uses the same): status, dates, channel, customer, limits, minimum, products, discount.
+  let applied: import('../coupons/coupon.engine').AppliedCoupon[] = [];
+  if (couponCode) { const r = await evaluateCoupon(couponCode, lines, subtotal, customerId); applied = r.applied; couponDiscount = r.discount; coupon = { code: r.code, discount: r.discount, message: r.message, couponId: r.couponId, name: r.name }; }
   // BOGO: the same engine the POS uses. Free goods are derived from the cart every time, so a smaller cart loses them by itself.
   const stock = async (ids: string[]) => Object.fromEntries([...(await availability(ids))]);
   const bg = await applyBogo({ channel: 'ONLINE', customerId, hasCoupon: !!couponCode, choices: opts.choices, stock, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: l.unitPrice, lineDiscount: 0, categoryId: l.categoryId, brandId: l.brandId })) });
@@ -335,7 +338,7 @@ export async function priceCart(items: { variantId: string; qty: number }[], cou
   }
   const bogo = { applied: bg.applications.map((a) => ({ offerId: a.offerId, offerCode: a.offerCode, name: a.name, title: a.title, sets: a.sets, purchasedValue: a.paidValue, freeQty: a.freeQty, freeValue: a.freeValue, freeItems: a.freeLines.map((f) => ({ variantId: f.variantId, qty: f.qty, name: bg.variants.get(f.variantId)?.item?.name, originalPrice: f.unitValue })) })), pending: bg.pending.map((p) => ({ ...p, options: p.options.map((o) => ({ variantId: o.variantId, qty: o.qty, name: bg.variants.get(o.variantId)?.item?.name, size: bg.variants.get(o.variantId)?.variant?.size ?? null, price: bg.variants.get(o.variantId) ? effectivePrice(bg.variants.get(o.variantId)!.variant) : 0, image: bg.variants.get(o.variantId)?.item?.images?.[0] ?? null })) })), savings: bg.totalFreeValue, skipped: bg.skipped.filter((x) => x.reason === 'COUPON_CONFLICT') };
   const calc = calcInvoice(lines.map((l) => ({ qty: l.qty, unitPrice: l.unitPrice, lineDiscount: 0, rate: l.rate, hsn: l.hsn })), couponDiscount, { gstOn, supply });
-  return { bogo, _bogo: { applications: bg.applications, variants: bg.variants }, lines, subtotal, couponDiscount, coupon, goodsTotal: calc.totals.grandTotal, gstMode: gstOn ? 'on' : 'off', taxSplit: gstOn ? { groups: calc.groups, taxable: calc.totals.taxable, cgst: calc.totals.cgst, sgst: calc.totals.sgst, igst: calc.totals.igst, tax: calc.totals.tax, roundOff: calc.totals.roundOff } : null, unavailable };
+  return { bogo, _bogo: { applications: bg.applications, variants: bg.variants }, _coupons: applied, lines, subtotal, couponDiscount, coupon, goodsTotal: calc.totals.grandTotal, gstMode: gstOn ? 'on' : 'off', taxSplit: gstOn ? { groups: calc.groups, taxable: calc.totals.taxable, cgst: calc.totals.cgst, sgst: calc.totals.sgst, igst: calc.totals.igst, tax: calc.totals.tax, roundOff: calc.totals.roundOff } : null, unavailable };
 }
 
 export async function getCart(customerId: string | undefined, cookieId: string | undefined, pin?: string) {
@@ -345,7 +348,7 @@ export async function getCart(customerId: string | undefined, cookieId: string |
   try { priced = await priceCart(cart?.items.map((i: any) => ({ variantId: String(i.variantId), qty: i.qty })) ?? [], cart?.couponCode ?? null, customerId, 'intra', { choices }); }
   catch (e: any) { if (e?.code?.startsWith?.('COUPON')) { if (cart) { cart.couponCode = null; await cart.save(); } priced = await priceCart(cart?.items.map((i: any) => ({ variantId: String(i.variantId), qty: i.qty })) ?? [], null, customerId, 'intra', { choices }); (priced as any).couponWarning = e.message; } else throw e; }
   const ship = pin ? await pincodeInfo(pin, priced.goodsTotal) : null;
-  const { _bogo, ...pub } = priced; void _bogo;
+  const { _bogo, _coupons, ...pub } = priced; void _bogo; void _coupons;
   return { ...pub, itemCount: priced.lines.filter((l) => !l.isFree).reduce((a, l) => a + l.qty, 0), shipping: ship, total: priced.goodsTotal + (ship?.shippingCharge ?? 0), currency: 'INR' as const };
 }
 async function ensureCart(customerId: string | undefined, cookieId: string | undefined): Promise<{ cart: any; newCookie?: string }> {
@@ -381,26 +384,11 @@ export async function cartCoupon(customerId: string | undefined, cookieId: strin
 export async function clearCart(customerId: string) { await Cart.updateOne({ customerId }, { $set: { items: [], couponCode: null, bogoChoices: {} } }); }
 
 // ---------------- coupons ----------------
+/** An online cart against one coupon code, through the shared coupon engine. Throws a COUPON_* error the cart shows to the buyer. */
 export async function evaluateCoupon(code: string, lines: any[], subtotal: number, customerId?: string) {
-  const c: any = await Coupon.findOne({ code: code.trim().toUpperCase() }).lean();
-  const bad = (m: string, k = 'COUPON_INVALID') => new AppError(422, k, m);
-  if (!c || !c.active) throw bad('This coupon code is not valid');
-  const now = new Date(); if ((c.startsAt && c.startsAt > now) || (c.endsAt && c.endsAt < now)) throw bad('This coupon has expired or has not started yet', 'COUPON_EXPIRED');
-  if (c.usageLimitTotal && c.usedCount >= c.usageLimitTotal) throw bad('This coupon has been fully used', 'COUPON_LIMIT_REACHED');
-  if (c.usageLimitPerCustomer) { if (!customerId) throw bad('Log in to use this coupon', 'COUPON_LOGIN_REQUIRED'); if ((await CouponUse.countDocuments({ couponId: c._id, customerId })) >= c.usageLimitPerCustomer) throw bad('You have already used this coupon', 'COUPON_LIMIT_REACHED'); }
-  if (subtotal < (c.minCartValue ?? 0)) throw bad(`Add items worth Rs ${((c.minCartValue - subtotal) / 100).toFixed(2)} more to use this coupon`, 'COUPON_MIN_CART');
-  if (c.type === 'first_order') { if (!customerId) throw bad('Log in to use this coupon', 'COUPON_LOGIN_REQUIRED'); if (await Order.exists({ customerId, status: { $nin: ['created', 'payment_pending', 'cancelled'] } })) throw bad('This coupon is only for your first order', 'COUPON_FIRST_ORDER_ONLY'); }
-  const inc = (ids: any[], v: string | null) => ids.some((x) => String(x) === v);
-  const eligible = lines.filter((l) => (!c.includeCategoryIds?.length || inc(c.includeCategoryIds, l.categoryId)) && !inc(c.excludeCategoryIds ?? [], l.categoryId) && (!c.includeBrandIds?.length || inc(c.includeBrandIds, l.brandId)) && !inc(c.excludeBrandIds ?? [], l.brandId));
-  const base = eligible.reduce((s, l) => s + l.lineTotal, 0);
-  if (!base) throw bad('This coupon does not apply to the items in your cart');
-  let d = 0;
-  const pct = (p: number) => { let x = divRoundHalfUp(base * Math.round(p * 100), 10000); if (c.maxDiscount) x = Math.min(x, c.maxDiscount); return x; };
-  if (c.type === 'flat') d = Math.min(c.value, base);
-  else if (c.type === 'percent') d = pct(c.value);
-  else if (c.type === 'first_order') d = c.firstOrderKind === 'flat' ? Math.min(c.value, base) : pct(c.value);
-  else { const units = eligible.flatMap((l) => Array(l.qty).fill(l.unitPrice) as number[]).sort((a, b) => a - b); const g = c.buyQty + c.getQty; if (g > 0) { const free = Math.floor(units.length / g) * c.getQty; d = units.slice(0, free).reduce((a, b) => a + b, 0); } }
-  if (d <= 0) throw bad(c.type === 'buy_x_get_y' ? `Add ${Math.max(0, c.buyQty + c.getQty - eligible.reduce((s, l) => s + l.qty, 0))} more item(s) to get this offer` : 'This coupon gives no discount on your cart', 'COUPON_NOT_APPLICABLE');
-  return { code: c.code, couponId: String(c._id), discount: Math.min(d, subtotal), message: `${c.code} applied` };
+  void subtotal;
+  const r = await evaluateCoupons({ codes: [code], channel: 'ONLINE', customerId, lines: lines.map((l) => ({ variantId: l.variantId, qty: l.qty, unitPrice: l.unitPrice, categoryId: l.categoryId ?? null, brandId: l.brandId ?? null, isFree: !!l.isFree })) });
+  const a = r.applied[0]!;
+  return { code: a.code, couponId: a.couponId, name: a.name, discount: r.total, message: a.message, applied: r.applied };
 }
 export const _x = { slugify, taxableOf, supplyFor, Order };

@@ -13,3 +13,4 @@ export { BackupRun, JobRun } from './ops';
 export { syncAllIndexes } from './indexes';
 export { BogoOffer, BogoUsage, BogoFreeMovement, BogoAuditLog, BogoCounter } from './bogo';
 export { StockCostEntry } from './costing';
+export { CouponCustomer, CouponUsage, CouponAuditLog, COUPON_USAGE_STATUS } from './coupons';

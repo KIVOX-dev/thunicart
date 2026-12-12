@@ -12,3 +12,4 @@ export * from './stock';
 export * from './sales';
 export * from './accounts';
 export * from './store';
+export * from './coupons';
