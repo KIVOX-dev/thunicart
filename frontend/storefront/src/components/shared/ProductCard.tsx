@@ -1,5 +1,6 @@
 'use client';
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import type { Product } from '@/lib/types';
 import { Icon } from './Icon';
 import { Price } from './Price';
@@ -14,6 +15,7 @@ export function ProductCard({ p, priority }: { p: Product; priority?: boolean })
   const wish = useWish();
   const liked = wish.has(p.id);
   const hasPhoto = realPhotos(p.images).length > 0;
+  const router = useRouter();
   return (
     <article className="group relative flex flex-col overflow-hidden rounded-3xl bg-white p-1.5 transition-shadow hover:shadow-lift" data-testid="product-card" aria-label={p.name}>
       <div className="relative aspect-[3/4] overflow-hidden rounded-2xl bg-gradient-to-b from-orange-100 to-orange-50">
@@ -25,10 +27,11 @@ export function ProductCard({ p, priority }: { p: Product; priority?: boolean })
             <span className="text-xs font-semibold uppercase tracking-wider text-navy/50">Photo coming soon</span>
           </Link>
         )}
-        <Link href={`/p/${p.slug}`} className={`${hasPhoto ? 'block' : 'hidden'} h-full md:hidden`} aria-label={p.name}>
-          <div className="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]">
+        {/* The swipe strip sat inside the link and swallowed taps on phones, so a tap on the photo did nothing. A tap (not a swipe) now opens the product. */}
+        <Link href={`/p/${p.slug}`} className={`${hasPhoto ? 'block' : 'hidden'} h-full md:hidden`} aria-label={p.name} data-testid="card-photo-link">
+          <div className="flex h-full snap-x snap-mandatory overflow-x-auto [scrollbar-width:none]" onClick={(e) => { e.preventDefault(); router.push(`/p/${p.slug}`); }}>
             {p.images.slice(0, 2).map((src, i) => (
-              <Photo key={src} src={src} alt={i === 0 ? p.name : ''} width={600} height={800} loading={priority ? 'eager' : 'lazy'} className="h-full w-full shrink-0 snap-center object-cover" />
+              <Photo key={src} src={src} alt={i === 0 ? p.name : ''} width={600} height={800} loading={priority ? 'eager' : 'lazy'} draggable={false} className="h-full w-full shrink-0 snap-center object-cover" />
             ))}
           </div>
         </Link>
