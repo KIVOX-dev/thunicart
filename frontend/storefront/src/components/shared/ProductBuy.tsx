@@ -36,7 +36,8 @@ export function ProductBuy({ p, color: picked, onColor }: { p: Product; color?: 
   const variantFor = (s: string, c = color) => p.variants.find((v) => v.size === s && v.color === c);
   const only = sizes.length === 1 ? sizes[0]! : '';
   const chosen = size || only ? variantFor(size || only) : undefined;
-  const shown = chosen ?? p.variants.filter((v) => v.color === color && v.stock > 0)[0] ?? p.variants[0]!;
+  // The size and colour picked, else the first size of the picked colour (in stock if any). The item code and price follow it.
+  const shown = chosen ?? p.variants.find((v) => v.color === color && v.stock > 0) ?? p.variants.find((v) => v.color === color) ?? p.variants[0]!;
   const colorSoldOut = !p.variants.some((v) => v.color === color && v.stock > 0);
   const liked = wish.has(p.id);
   const compared = wish.compare.includes(p.id);
@@ -51,7 +52,7 @@ export function ProductBuy({ p, color: picked, onColor }: { p: Product; color?: 
   return (
     <div className="flex flex-col gap-5 rounded-2xl bg-navy-50 p-5 md:sticky md:top-28 md:h-fit md:p-8">
       <div>
-        <p className="text-[11px] font-medium uppercase tracking-wider text-muted">{p.code}</p>
+        <p className="text-[11px] font-medium uppercase tracking-wider text-muted" data-testid="item-code" aria-live="polite">{shown.barcode || p.code}</p>
         <h1 className="mt-1 text-2xl md:text-4xl">{p.name}</h1>
         <p className="text-sm text-muted">{p.brand} · {p.fabric}</p>
       </div>
