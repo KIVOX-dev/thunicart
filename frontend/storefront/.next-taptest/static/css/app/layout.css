@@ -1319,6 +1319,12 @@ video {
 .w-px {
   width: 1px;
 }
+.w-14 {
+  width: 3.5rem;
+}
+.w-4\/5 {
+  width: 80%;
+}
 .min-w-0 {
   min-width: 0px;
 }
@@ -1399,6 +1405,15 @@ video {
 }
 .animate-spin {
   animation: spin 1s linear infinite;
+}
+@keyframes pulse {
+
+  50% {
+    opacity: .5;
+  }
+}
+.animate-pulse {
+  animation: pulse 2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
 }
 .cursor-not-allowed {
   cursor: not-allowed;
@@ -2494,6 +2509,10 @@ video {
 
   .md\:aspect-\[20\/7\] {
     aspect-ratio: 20/7;
+  }
+
+  .md\:aspect-\[3\/4\] {
+    aspect-ratio: 3/4;
   }
 
   .md\:h-\[34rem\] {
