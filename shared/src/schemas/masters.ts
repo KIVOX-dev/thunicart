@@ -90,6 +90,8 @@ export const itemBody = z.object({
   gstRateOverride: z.number().min(0).max(40).nullable().optional(),
   gstOverrideReason: z.string().trim().max(200).optional(),
   images: z.array(z.string()).max(12).optional(),
+  /** Photos per colour, { colour name: [image keys] }, at most 7 per colour. The website shows them when that colour is picked. */
+  colorImages: z.record(z.string().trim().max(60), z.array(z.string()).max(7, 'At most 7 photos per colour')).optional(),
   video: z.string().optional(),
   sizeChart: z.string().optional(),
   showOnWebsite: z.boolean().default(false),
@@ -101,7 +103,7 @@ export const itemDto = z.object({
   id: objectId, name: z.string(), printName: z.string().nullable(), categoryId: objectId.nullable(), categoryName: z.string().nullable(),
   brandId: objectId.nullable(), brandName: z.string().nullable(), model: z.string().nullable(), type: z.string().nullable(), fabric: z.string().nullable(),
   description: z.string().nullable(), occasion: z.string().nullable(), section: z.string().nullable(), hsn: z.string().nullable(),
-  gstRateOverride: z.number().nullable(), gstOverrideReason: z.string().nullable(), images: z.array(z.string()), video: z.string().nullable(),
+  gstRateOverride: z.number().nullable(), gstOverrideReason: z.string().nullable(), images: z.array(z.string()), colorImages: z.record(z.string(), z.array(z.string())).default({}), video: z.string().nullable(),
   sizeChart: z.string().nullable(), showOnWebsite: z.boolean(), slug: z.string().nullable(), active: z.boolean(),
   variantCount: z.number().int(), onHand: z.number().int(),
   /** Lists only: the lowest normal price, and today's sale when one is running. */

@@ -6,7 +6,7 @@ import { MediaManager } from '../../../components/MediaManager';
 import { statusTone } from '../../../components/StockCard';
 import { useCan, useGstMode } from '../../../features/auth/permissions';
 import type { Item } from '../../../features/catalog/types';
-import { emptyVariant, useFacets, useItem, useItemForm } from '../../../features/catalog/use-items';
+import { colorsOf, emptyVariant, useFacets, useItem, useItemForm } from '../../../features/catalog/use-items';
 
 const STEPS = ['Details', 'Sizes and prices', 'Photos'] as const;
 const big = 'min-h-12';
@@ -73,7 +73,7 @@ function Form({ item }: { item?: Item }) {
         </fieldset>
       )}
 
-      {step === 2 && <MediaManager media={media} />}
+      {step === 2 && <MediaManager media={media} colors={colorsOf(form.watch('variants'))} />}
 
       <div className="fixed inset-x-0 bottom-[calc(5.5rem+env(safe-area-inset-bottom))] z-30 flex gap-2 border-t-2 border-navy-100 bg-white p-3">
         {step > 0 && <Button size="lg" className="min-h-12" onClick={() => setStep((s) => s - 1)}>Back</Button>}

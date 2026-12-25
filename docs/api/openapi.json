@@ -10670,6 +10670,19 @@
                               "type": "string"
                             }
                           },
+                          "colorImages": {
+                            "default": {},
+                            "type": "object",
+                            "propertyNames": {
+                              "type": "string"
+                            },
+                            "additionalProperties": {
+                              "type": "array",
+                              "items": {
+                                "type": "string"
+                              }
+                            }
+                          },
                           "video": {
                             "type": [
                               "string",
@@ -10912,6 +10925,7 @@
                           "gstRateOverride",
                           "gstOverrideReason",
                           "images",
+                          "colorImages",
                           "video",
                           "sizeChart",
                           "showOnWebsite",
@@ -11122,6 +11136,19 @@
                       "type": "array",
                       "items": {
                         "type": "string"
+                      }
+                    },
+                    "colorImages": {
+                      "default": {},
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
                       }
                     },
                     "video": {
@@ -11366,6 +11393,7 @@
                     "gstRateOverride",
                     "gstOverrideReason",
                     "images",
+                    "colorImages",
                     "video",
                     "sizeChart",
                     "showOnWebsite",
@@ -11537,6 +11565,20 @@
                     "type": "array",
                     "items": {
                       "type": "string"
+                    }
+                  },
+                  "colorImages": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "maxItems": 7,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "video": {
@@ -11797,6 +11839,19 @@
                         "type": "string"
                       }
                     },
+                    "colorImages": {
+                      "default": {},
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
                     "video": {
                       "type": [
                         "string",
@@ -12039,6 +12094,7 @@
                     "gstRateOverride",
                     "gstOverrideReason",
                     "images",
+                    "colorImages",
                     "video",
                     "sizeChart",
                     "showOnWebsite",
@@ -12233,6 +12289,19 @@
                         "type": "string"
                       }
                     },
+                    "colorImages": {
+                      "default": {},
+                      "type": "object",
+                      "propertyNames": {
+                        "type": "string"
+                      },
+                      "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
                     "video": {
                       "type": [
                         "string",
@@ -12475,6 +12544,7 @@
                     "gstRateOverride",
                     "gstOverrideReason",
                     "images",
+                    "colorImages",
                     "video",
                     "sizeChart",
                     "showOnWebsite",
@@ -12636,6 +12706,20 @@
                     "type": "array",
                     "items": {
                       "type": "string"
+                    }
+                  },
+                  "colorImages": {
+                    "type": "object",
+                    "propertyNames": {
+                      "type": "string",
+                      "maxLength": 60
+                    },
+                    "additionalProperties": {
+                      "maxItems": 7,
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
                     }
                   },
                   "video": {
@@ -20767,6 +20851,7 @@
                     "type": "string",
                     "enum": [
                       "image",
+                      "product_image",
                       "video",
                       "pdf",
                       "size_chart",

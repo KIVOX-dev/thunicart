@@ -9584,6 +9584,10 @@ export interface operations {
                             gstRateOverride: number | null;
                             gstOverrideReason: string | null;
                             images: string[];
+                            /** @default {} */
+                            colorImages: {
+                                [key: string]: string[];
+                            };
                             video: string | null;
                             sizeChart: string | null;
                             showOnWebsite: boolean;
@@ -9707,6 +9711,9 @@ export interface operations {
                     gstRateOverride?: number | null;
                     gstOverrideReason?: string;
                     images?: string[];
+                    colorImages?: {
+                        [key: string]: string[];
+                    };
                     video?: string;
                     sizeChart?: string;
                     /** @default false */
@@ -9759,6 +9766,10 @@ export interface operations {
                         gstRateOverride: number | null;
                         gstOverrideReason: string | null;
                         images: string[];
+                        /** @default {} */
+                        colorImages: {
+                            [key: string]: string[];
+                        };
                         video: string | null;
                         sizeChart: string | null;
                         showOnWebsite: boolean;
@@ -9884,6 +9895,10 @@ export interface operations {
                         gstRateOverride: number | null;
                         gstOverrideReason: string | null;
                         images: string[];
+                        /** @default {} */
+                        colorImages: {
+                            [key: string]: string[];
+                        };
                         video: string | null;
                         sizeChart: string | null;
                         showOnWebsite: boolean;
@@ -9991,6 +10006,9 @@ export interface operations {
                     gstRateOverride?: number | null;
                     gstOverrideReason?: string;
                     images?: string[];
+                    colorImages?: {
+                        [key: string]: string[];
+                    };
                     video?: string;
                     sizeChart?: string;
                     showOnWebsite?: boolean;
@@ -10023,6 +10041,10 @@ export interface operations {
                         gstRateOverride: number | null;
                         gstOverrideReason: string | null;
                         images: string[];
+                        /** @default {} */
+                        colorImages: {
+                            [key: string]: string[];
+                        };
                         video: string | null;
                         sizeChart: string | null;
                         showOnWebsite: boolean;
@@ -13357,7 +13379,7 @@ export interface operations {
                  */
                 "application/json": {
                     /** @enum {string} */
-                    purpose: "image" | "video" | "pdf" | "size_chart" | "import";
+                    purpose: "image" | "product_image" | "video" | "pdf" | "size_chart" | "import";
                     filename: string;
                     contentType: string;
                     size: number;

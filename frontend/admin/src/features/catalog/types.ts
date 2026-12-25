@@ -55,6 +55,8 @@ export const itemDto = z.object({
   description: z.string(),
   active: z.boolean(),
   imageKeys: z.array(z.string()),
+  /** Photos per colour name, shown on the website when that colour is picked. */
+  colorImageKeys: z.record(z.string(), z.array(z.string())).optional(),
   videoKey: z.string().nullable(),
   sizeChartKey: z.string().nullable(),
   variants: z.array(variantDto),

@@ -14,6 +14,8 @@ const SHEET_TYPES = ['text/csv', 'application/vnd.openxmlformats-officedocument.
 interface Rule { types: string[]; max: number; folder: string; bucket: Bucket; any: string[]; exts?: string[] }
 /** Images 5 MB, videos 50 MB, PDFs 5 MB (brief). Import spreadsheets 10 MB, kept in the private bucket. */
 const RULES: Record<string, Rule> = {
+  // Product photos for the website: 1 MB each (the admin says so on the upload card). Listed first so a key under images/products/ gets this limit.
+  product_image: { types: IMG, max: 1 * MB, folder: 'images/products', bucket: 'media', any: ['items.create', 'items.edit'] },
   image: { types: IMG, max: 5 * MB, folder: 'images', bucket: 'media', any: ['items.create', 'items.edit', 'cms.create', 'cms.edit'] },
   video: { types: ['video/mp4', 'video/webm'], max: 50 * MB, folder: 'videos', bucket: 'media', any: ['items.create', 'items.edit', 'cms.create', 'cms.edit'] },
   pdf: { types: ['application/pdf'], max: 5 * MB, folder: 'docs', bucket: 'media', any: ['items.create', 'items.edit', 'cms.create', 'cms.edit'] },

@@ -58,7 +58,7 @@ function itemDto(i: any, names: Awaited<ReturnType<typeof namesFor>>, variants?:
     brandId: i.brandId ? String(i.brandId) : null, brandName: i.brandId ? (names.brand.get(String(i.brandId)) ?? null) : null,
     model: i.model ?? null, type: i.type ?? null, fabric: i.fabric ?? null, description: i.description ?? null, occasion: i.occasion ?? null,
     section: i.section ?? null, hsn: i.hsn ?? null, gstRateOverride: i.gstRateOverride ?? null, gstOverrideReason: i.gstOverrideReason ?? null,
-    images: i.images ?? [], video: i.video ?? null, sizeChart: i.sizeChart ?? null, showOnWebsite: !!i.showOnWebsite, slug: i.slug ?? null, active: !!i.active,
+    images: i.images ?? [], colorImages: i.colorImages ?? {}, video: i.video ?? null, sizeChart: i.sizeChart ?? null, showOnWebsite: !!i.showOnWebsite, slug: i.slug ?? null, active: !!i.active,
     variantCount: counts?.variantCount ?? vs?.length ?? 0, onHand: counts?.onHand ?? vs?.reduce((a, v) => a + v.onHand, 0) ?? 0,
     ...(vs ? { variants: vs } : {}),
   };

@@ -15,13 +15,13 @@ const KEY = ['items'] as const;
 
 /* The API's item has its own field names and no per store stock on its sizes. buildItem makes the item the screens use. loadItem also asks the stock endpoint once per store. */
 interface ApiVariant { id: string; itemCode: string; barcode: string; size: string | null; color: string | null; mrp: number; sellingPrice: number; offerPrice: number | null; effectivePrice?: number; baseCost: number; reorderLevel: number; binLocation: string | null; batchRef?: string | null; onHand: number; stockStatus: 'In Stock' | 'Low Stock' | 'Out of Stock' }
-interface ApiItem { id: string; name: string; categoryName: string | null; brandName: string | null; model: string | null; type: string | null; hsn: string | null; description: string | null; active: boolean; images: string[]; video: string | null; sizeChart: string | null; variants?: ApiVariant[] }
+interface ApiItem { id: string; name: string; categoryName: string | null; brandName: string | null; model: string | null; type: string | null; hsn: string | null; description: string | null; active: boolean; images: string[]; colorImages?: Record<string, string[]>; video: string | null; sizeChart: string | null; variants?: ApiVariant[] }
 function buildItem(it: ApiItem, vs: ApiVariant[], stockOf: (variantId: string) => Record<string, number>): Item {
   const code = vs[0]?.itemCode ?? '';
   const total = vs.reduce((a, v) => a + v.onHand, 0);
   return itemDto.parse({
     id: it.id, code, name: it.name, category: it.categoryName ?? '', brand: it.brandName ?? '', model: it.model ?? '', type: it.type ?? '', hsn: it.hsn ?? '', description: it.description ?? '', active: it.active,
-    imageKeys: it.images, videoKey: it.video, sizeChartKey: it.sizeChart,
+    imageKeys: it.images, colorImageKeys: it.colorImages ?? {}, videoKey: it.video, sizeChartKey: it.sizeChart,
     variants: vs.map((v) => ({ id: v.id, size: v.size ?? '', color: v.color ?? '', mrp: v.mrp, selling: v.sellingPrice, offer: v.offerPrice, effective: v.effectivePrice ?? null, cost: v.baseCost, reorderLevel: v.reorderLevel, bin: v.binLocation ?? '', barcode: v.barcode, batch: v.batchRef ?? '', stock: stockOf(v.id) })),
     stockStatus: vs.some((v) => v.stockStatus === 'In Stock') ? 'In Stock' : vs.some((v) => v.stockStatus === 'Low Stock') ? 'Low Stock' : 'Out of Stock',
     totalStock: total, importBatchId: null, issues: [],
@@ -117,11 +117,17 @@ export function useItemForm(item: Item | undefined, onSaved: (i: Item) => void) 
   const qc = useQueryClient();
   const form = useForm<ItemFormValues>({ resolver: zodResolver(formSchema), values: toForm(item) });
   const variants = useFieldArray({ control: form.control, name: 'variants' });
-  const media = useMediaUploads({ imageKeys: item?.imageKeys ?? [], videoKey: item?.videoKey ?? null, sizeChartKey: item?.sizeChartKey ?? null });
+  const media = useMediaUploads({ imageKeys: item?.imageKeys ?? [], colorKeys: item?.colorImageKeys ?? {}, videoKey: item?.videoKey ?? null, sizeChartKey: item?.sizeChartKey ?? null });
   const [banner, setBanner] = useState<{ message: string; requestId?: string } | null>(null);
   const [idemKey] = useState(newIdempotencyKey);
   const save = useMutation({
-    mutationFn: async (body: ItemBody) => itemDto.parse(item ? await api.put(`/items/${item.id}`, body) : await api.post('/items', body, { idempotencyKey: idemKey })),
+    // The API names the media fields images / colorImages / video / sizeChart and ignores the screen's imageKeys, so they are sent under its names
+    // (before this, photos added here were dropped without an error). Its answer has the API's shape, so the item is read again for the screen.
+    mutationFn: async (body: ItemBody) => {
+      const apiBody = { ...body, images: media.imageKeys, colorImages: media.colorKeys, video: media.videoKey ?? '', sizeChart: media.sizeChartKey ?? '' };
+      const saved = item ? await api.put<{ id: string }>(`/items/${item.id}`, apiBody) : await api.post<{ id: string }>('/items', apiBody, { idempotencyKey: idemKey });
+      return loadItem(saved.id);
+    },
     onSuccess: () => qc.invalidateQueries({ queryKey: KEY }),
   });
   const submit = form.handleSubmit(async (v) => {
@@ -138,6 +144,9 @@ export function useItemForm(item: Item | undefined, onSaved: (i: Item) => void) 
   });
   return { form, variants, media, submit, banner, saving: save.isPending };
 }
+
+/** The colours typed on the sizes, once each, for the photo-by-colour cards. */
+export const colorsOf = (vs: { color?: string }[] | undefined) => [...new Set((vs ?? []).map((v) => (v.color ?? '').trim()).filter(Boolean))];
 
 /** Filter state shared by the desktop table and the mobile filter sheet. */
 export function useItemFilters() {

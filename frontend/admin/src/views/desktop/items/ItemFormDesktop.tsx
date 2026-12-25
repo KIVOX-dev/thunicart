@@ -7,7 +7,7 @@ import { PageHeader } from '../../../components/PageHeader';
 import { statusTone } from '../../../components/StockCard';
 import { useCan, useGstMode } from '../../../features/auth/permissions';
 import type { Item } from '../../../features/catalog/types';
-import { emptyVariant, useFacets, useItem, useItemForm } from '../../../features/catalog/use-items';
+import { colorsOf, emptyVariant, useFacets, useItem, useItemForm } from '../../../features/catalog/use-items';
 
 function Form({ item }: { item?: Item }) {
   const nav = useNavigate();
@@ -75,7 +75,7 @@ function Form({ item }: { item?: Item }) {
         <p className="mt-2 text-xs text-muted">Leave Selling empty to use the MRP. Leave Barcode empty to use the item code.</p>
       </section>
 
-      {canSave && <section aria-label="Media"><h2 className="mb-2 text-xs">Images, video and size chart</h2><MediaManager media={media} /></section>}
+      {canSave && <section aria-label="Media"><h2 className="mb-2 text-xs">Images, video and size chart</h2><MediaManager media={media} colors={colorsOf(form.watch('variants'))} /></section>}
 
       <div className="sticky bottom-0 flex items-center gap-3 border-t-2 border-navy-100 bg-white py-3">
         {canSave && <Button type="submit" variant="primary" size="lg" loading={saving} disabled={media.busy}>{item ? 'Save item' : 'Add item'}</Button>}

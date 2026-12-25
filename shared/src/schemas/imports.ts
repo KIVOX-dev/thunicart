@@ -5,7 +5,8 @@ export const IMPORT_TARGETS = ['items', 'vendors', 'customers', 'opening_stock']
 export const importTarget = z.enum(IMPORT_TARGETS);
 
 export const presignBody = z.object({
-  purpose: z.enum(['image', 'video', 'pdf', 'size_chart', 'import']),
+  /** product_image: a website product photo, 1 MB at most. */
+  purpose: z.enum(['image', 'product_image', 'video', 'pdf', 'size_chart', 'import']),
   filename: z.string().trim().min(1).max(200),
   contentType: z.string().trim().min(3).max(100),
   size: z.number().int().min(1),
