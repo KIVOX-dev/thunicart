@@ -21,11 +21,12 @@
     }
   },
   "include": [
+    ".next-test/types/**/*.ts",
     ".next/types/**/*.ts",
     "next-env.d.ts",
     "src/**/*.ts",
     "src/**/*.tsx",
-    ".next-test/types/**/*.ts"
+    ".next-taptest/types/**/*.ts"
   ],
   "exclude": [
     "node_modules"

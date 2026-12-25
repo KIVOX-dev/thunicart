@@ -26,8 +26,13 @@ export default async function ProductPage({ params }: Props) {
   const { slug } = await params;
   const p = await sget<Product>(`/catalog/products/${slug}`);
   if (!p) notFound();
-  const related = (await sget<ProductList>('/catalog/products', { category: p.subSlug, pageSize: 5 }))?.items.filter((x) => x.id !== p.id).slice(0, 4) ?? [];
-  const look = (await sget<ProductList>('/catalog/products', { category: p.typeSlug === 'accessories' ? 'kurtis' : 'accessories', pageSize: 4 }))?.items ?? [];
+  // The two lists do not depend on each other: asked for together, not one after the other (each call is about 0.4 s).
+  const [rel, lk] = await Promise.all([
+    sget<ProductList>('/catalog/products', { category: p.subSlug, pageSize: 5 }),
+    sget<ProductList>('/catalog/products', { category: p.typeSlug === 'accessories' ? 'kurtis' : 'accessories', pageSize: 4 }),
+  ]);
+  const related = rel?.items.filter((x) => x.id !== p.id).slice(0, 4) ?? [];
+  const look = lk?.items ?? [];
   const ld = {
     '@context': 'https://schema.org', '@type': 'Product', name: p.name, sku: p.code, brand: { '@type': 'Brand', name: p.brand }, description: p.description, image: p.images.map((i) => `${SITE_URL}${i}`),
     offers: { '@type': 'Offer', priceCurrency: 'INR', price: (p.fromPrice / 100).toFixed(2), availability: p.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: `${SITE_URL}/p/${p.slug}` },
