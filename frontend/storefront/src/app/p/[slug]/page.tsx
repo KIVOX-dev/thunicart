@@ -6,6 +6,7 @@ import { sget } from '@/lib/server-api';
 import type { Product, ProductList } from '@/lib/types';
 import { DetailTabs } from '@/components/shared/DetailTabs';
 import { ProductGrid } from '@/components/shared/ProductGrid';
+import { ProductCard } from '@/components/shared/ProductCard';
 import { ProductView } from '@/components/shared/ProductView';
 import { RecentlyViewed } from '@/components/shared/RecentlyViewed';
 
@@ -28,11 +29,11 @@ export default async function ProductPage({ params }: Props) {
   if (!p) notFound();
   // The two lists do not depend on each other: asked for together, not one after the other (each call is about 0.4 s).
   const [rel, lk] = await Promise.all([
-    sget<ProductList>('/catalog/products', { category: p.subSlug, pageSize: 5 }),
-    sget<ProductList>('/catalog/products', { category: p.typeSlug === 'accessories' ? 'kurtis' : 'accessories', pageSize: 4 }),
+    sget<ProductList>('/catalog/products', { category: p.subSlug || p.categorySlug, pageSize: 9 }),
+    sget<ProductList>('/catalog/products', { category: 'all', sort: 'popular', pageSize: 12 }),
   ]);
-  const related = rel?.items.filter((x) => x.id !== p.id).slice(0, 4) ?? [];
-  const look = lk?.items ?? [];
+  const related = rel?.items.filter((x) => x.id !== p.id).slice(0, 8) ?? [];
+  const look = (lk?.items ?? []).filter((x) => x.id !== p.id && !related.some((r) => r.id === x.id)).slice(0, 8);
   const ld = {
     '@context': 'https://schema.org', '@type': 'Product', name: p.name, sku: p.code, brand: { '@type': 'Brand', name: p.brand }, description: p.description, image: p.images.map((i) => `${SITE_URL}${i}`),
     offers: { '@type': 'Offer', priceCurrency: 'INR', price: (p.fromPrice / 100).toFixed(2), availability: p.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: `${SITE_URL}/p/${p.slug}` },
@@ -47,12 +48,17 @@ export default async function ProductPage({ params }: Props) {
         ))}
         <li aria-current="page" className="text-navy">{p.name}</li>
       </ol></nav>
-      <div className="grid gap-8 md:grid-cols-[1.2fr_1fr] md:gap-12">
+      <div className="grid grid-cols-1 gap-6 md:grid-cols-[1.2fr_1fr] md:gap-12">
         <ProductView p={p} />
       </div>
-      <div className="mt-12"><DetailTabs p={p} /></div>
-      {related.length > 0 && <section aria-label="Related products" className="mt-12"><h2 className="mb-5 text-2xl md:text-4xl">You may also like</h2><ProductGrid items={related} /></section>}
-      {look.length > 0 && <section aria-label="Complete the look" className="mt-12"><h2 className="mb-5 text-2xl md:text-4xl">Complete the look</h2><ProductGrid items={look} /></section>}
+      <div className="mt-10 md:mt-14"><DetailTabs p={p} /></div>
+      {related.length > 0 && (
+        <section aria-label="Similar products" className="mt-10 md:mt-14">
+          <h2 className="mb-4 text-xl md:text-3xl">Similar products</h2>
+          <ul className="-mx-4 flex snap-x gap-3 overflow-x-auto px-4 pb-2 [scrollbar-width:none] md:mx-0 md:gap-6 md:px-0">{related.map((r) => <li key={r.id} className="w-[44vw] shrink-0 snap-start md:w-[calc(25%-18px)]"><ProductCard p={r} /></li>)}</ul>
+        </section>
+      )}
+      {look.length > 0 && <section aria-label="Products you may like" className="mt-10 md:mt-14"><h2 className="mb-4 text-xl md:text-3xl">Products you may like</h2><ProductGrid items={look} /></section>}
       <RecentlyViewed excludeId={p.id} />
     </div>
   );

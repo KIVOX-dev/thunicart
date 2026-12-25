@@ -4,7 +4,8 @@ import { Cart, Customer, Item, Order, StoreSession, Variant } from '../../models
 import { AppError, badRequest, notFound, unauthorized } from '../../lib/errors';
 import { nextNumber } from '../../lib/numberSeries';
 import { iso } from '../../lib/list';
-import { payments } from '../../adapters/payments';
+import { timingSafeEqual } from 'node:crypto';
+import { checkoutSignature, payments } from '../../adapters/payments';
 import { authenticateCustomer } from '../../middleware/customerAuth';
 import * as ord from '../store/orders.service';
 
@@ -53,7 +54,7 @@ async function shopOrder(req: FastifyRequest, img: Img, o: any) {
     }),
     totals: { subtotal: o.subtotal, discount: o.couponDiscount ?? 0, shipping: (o.shipping ?? 0) + (o.codFee ?? 0), tax: o.taxSplit?.tax ?? null, walletUsed: o.walletUsed ?? 0, total: o.payable ?? o.total },
     address: { id: '', name: a.name ?? '', mobile: a.phone ?? '', line1: a.line1 ?? '', line2: a.line2 ?? '', city: a.city ?? '', state: a.state ?? '', pincode: a.pincode ?? '', isDefault: false },
-    payment: { method: o.paymentMethod === 'online' ? 'razorpay' : o.paymentMethod, status: o.status === 'cancelled' && !paid ? 'failed' : (o.paymentMethod === 'cod' ? 'pending' : paid ? 'paid' : 'pending'), gatewayOrderId: o.razorpayOrderId ?? '' },
+    payment: { method: o.paymentMethod === 'online' ? 'razorpay' : o.paymentMethod, status: o.status === 'cancelled' && !paid ? 'failed' : (o.paymentMethod === 'cod' ? 'pending' : paid ? 'paid' : 'pending'), gatewayOrderId: o.razorpayOrderId ?? '', gateway: payments().kind, keyId: payments().keyId },
     tracking: (o.timeline ?? []).map((t: any) => ({ status: STATUS[t.status] ?? t.status, at: iso(t.at), note: t.note ?? '' })),
     awb: o.shipment?.awb ?? null, canCancel: ['created', 'payment_pending', 'confirmed'].includes(o.status),
     returns: o.returnRequest ? [{ id: String(o._id), orderId: String(o._id), kind: 'return', reason: o.returnRequest.reason ?? '', lines: (o.returnRequest.lines ?? []).map((l: any) => ({ variantId: String(l.variantId), qty: l.qty, name: (o.lines ?? []).find((x: any) => String(x.variantId) === String(l.variantId))?.name ?? '' })), photos: [], status: o.status === 'return_requested' ? 'requested' : 'approved', createdAt: iso(o.returnRequest.at ?? o.updatedAt) }] : [],
@@ -149,6 +150,36 @@ export function registerOrderCompat(app: FastifyInstance, P: string, img: Img) {
     const o = await ownOrder(req, (req.params as any).id);
     const me = await authenticateCustomer(req, false);
     await ord.cancelOrder(String(o._id), me?.email ?? 'customer', String((req.body as any)?.note ?? 'Cancelled by the customer'), audit(req), true);
+    return reply.send(await shopOrder(req, img, await Order.findById(o._id).lean()));
+  });
+
+  /** Before the Razorpay window opens: makes sure the order has a gateway order (made again if needed) and that the 15 minute hold has not run out. */
+  app.post(`${P}/orders/:id/pay`, async (req, reply) => {
+    const o = await ownOrder(req, (req.params as any).id);
+    if (o.paymentMethod !== 'online') throw new AppError(422, 'NO_PAYMENT_NEEDED', 'This order does not need an online payment');
+    if (['created', 'payment_pending'].includes(o.status)) await ord.checkoutPay(String(o.customerId), { orderId: String(o._id) }, audit(req));
+    return reply.send(await shopOrder(req, img, await Order.findById(o._id).lean()));
+  });
+
+  /**
+   * After Razorpay checkout succeeds the browser sends razorpay_order_id, razorpay_payment_id and razorpay_signature.
+   * The signature is HMAC-SHA256 of "order_id|payment_id" with the key secret, so only Razorpay can make it: a valid one confirms the order
+   * at once (the webhook still arrives later and is ignored as already done). A payment after the hold ran out is not confirmed here;
+   * the webhook refunds it.
+   */
+  app.post(`${P}/orders/:id/verify`, async (req, reply) => {
+    const o = await ownOrder(req, (req.params as any).id);
+    const b = (req.body ?? {}) as Record<string, unknown>;
+    const orderId = String(b.razorpay_order_id ?? ''); const paymentId = String(b.razorpay_payment_id ?? ''); const sig = String(b.razorpay_signature ?? '');
+    if (!paymentId || !sig || !o.razorpayOrderId || orderId !== o.razorpayOrderId) throw new AppError(400, 'BAD_PAYMENT', 'This payment does not belong to this order');
+    const want = Buffer.from(checkoutSignature(o.razorpayOrderId, paymentId)); const got = Buffer.from(sig);
+    if (want.length !== got.length || !timingSafeEqual(want, got)) {
+      audit(req)({ entity: 'online_order', entityId: String(o._id), action: 'payment_bad_signature', after: { paymentId } });
+      throw new AppError(400, 'BAD_SIGNATURE', 'We could not verify this payment. If money was taken it will be refunded.');
+    }
+    if (['created', 'payment_pending'].includes(o.status) && !(o.holdExpiresAt && new Date(o.holdExpiresAt) < new Date())) {
+      await ord.confirmOrder(String(o._id), 'razorpay', 'Paid online (Razorpay, signature verified)', audit(req), paymentId);
+    }
     return reply.send(await shopOrder(req, img, await Order.findById(o._id).lean()));
   });
 

@@ -4,7 +4,7 @@ import { ProductCard } from './ProductCard';
 /** 2 columns on a phone with 12 px gaps, 3 on a tablet and 4 on desktop with 24 px gaps. */
 export function ProductGrid({ items, label }: { items: Product[]; label?: string }) {
   return (
-    <ul aria-label={label ?? 'Products'} className="grid grid-cols-2 gap-3 md:grid-cols-3 md:gap-6 lg:grid-cols-4">
+    <ul aria-label={label ?? 'Products'} className="grid grid-cols-2 gap-x-3 gap-y-6 md:grid-cols-3 md:gap-x-6 md:gap-y-10 lg:grid-cols-4">
       {items.map((p, i) => <li key={p.id}><ProductCard p={p} priority={i < 4} /></li>)}
     </ul>
   );

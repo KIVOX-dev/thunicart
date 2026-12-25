@@ -4,7 +4,7 @@ import { ok, real, relay } from './compat';
 import { artTypeFor, garmentSvg } from './compat.art';
 import { posterSvg } from './compat.poster';
 import { registerOrderCompat } from './compat.orders';
-import { Item, Variant } from '../../models';
+import { Coupon, Item, Variant } from '../../models';
 import { priceCart, storeSettings } from '../store/store.service';
 import { authenticateCustomer } from '../../middleware/customerAuth';
 
@@ -104,16 +104,43 @@ export function registerStoreCompat(app: FastifyInstance) {
       facets: { sizes: f.sizes ?? [], colors: (f.colors ?? []).map((c: string) => ({ name: c, hex: '#888888' })), fabrics: f.fabrics ?? [], brands: f.brands ?? [], occasions: [], priceRanges: PRICE_RANGES.map(({ key, label }) => ({ key, label })) } };
     return r;
   }
+  /**
+   * A real product photo for each category slug (the first product in it that has its own photo), for the round category pictures on the
+   * home page and the picture chips on a listing. Kept for 5 minutes, so the home page does not list the catalogue on every visit.
+   */
+  let photoCache: { at: number; map: Map<string, string> } | null = null;
+  async function categoryPhotos(req: FastifyRequest) {
+    if (photoCache && Date.now() - photoCache.at < 5 * 60_000) return photoCache.map;
+    const map = new Map<string, string>();
+    const r = await real(app, req, 'GET', '/store/products?pageSize=60&sort=popularity');
+    for (const p of (r.json?.items ?? []) as any[]) {
+      const own = (p.images ?? []).find((k: string) => !/^images\/demo\//.test(k)); if (!own) continue;
+      const slug = slugify(p.category ?? ''); const url = img(req, own);
+      if (!map.has(slug)) map.set(slug, url);
+      const g = GROUPS.find((x) => x.kids.includes(slug)); if (g && !map.has(g.slug)) map.set(g.slug, url);
+    }
+    photoCache = { at: Date.now(), map };
+    return map;
+  }
   async function categories(req: FastifyRequest) {
-    const r = await real(app, req, 'GET', '/store/categories');
+    const [r, photos] = await Promise.all([real(app, req, 'GET', '/store/categories'), categoryPhotos(req)]);
     const have = new Map<string, any>((r.json?.items ?? []).filter((c: any) => c.productCount > 0).map((c: any) => [c.slug, c]));
     const out: any[] = [];
     for (const g of GROUPS) {
       const kids = g.kids.filter((k) => have.has(k)); if (!kids.length) continue;
       const seen = new Set<string>();
-      out.push({ slug: g.slug, name: g.name, image: `${base(req)}/media/poster/${g.slug}.svg`, children: kids.map((k) => ({ slug: k, name: NICE[k] ?? title(have.get(k).name) })).filter((k) => !seen.has(k.name) && seen.add(k.name)) });
+      out.push({ slug: g.slug, name: g.name, image: photos.get(g.slug) ?? `${base(req)}/media/poster/${g.slug}.svg`, children: kids.map((k) => ({ slug: k, name: NICE[k] ?? title(have.get(k).name), image: photos.get(k) ?? null })).filter((k) => !seen.has(k.name) && seen.add(k.name)) });
     }
     return out;
+  }
+  /** The best coupon anyone can use online right now, for the ticket strip on the home page. None when there is no such coupon. */
+  async function homeCoupon() {
+    const now = new Date();
+    const list: any[] = await Coupon.find({ active: true, kind: 'general', channels: 'ONLINE', $and: [{ $or: [{ startsAt: null }, { startsAt: { $lte: now } }] }, { $or: [{ endsAt: null }, { endsAt: { $gte: now } }] }] }).lean();
+    const label = (c: any) => (c.type === 'flat' ? `Flat ₹${Math.round(c.value / 100)} off` : c.type === 'percent' ? `${c.value}% off` : c.type === 'first_order' ? `${c.firstOrderKind === 'flat' ? `₹${Math.round(c.value / 100)}` : `${c.value}%`} off your first order` : `Buy ${c.buyQty} get ${c.getQty}`);
+    const score = (c: any) => (c.type === 'flat' || (c.type === 'first_order' && c.firstOrderKind === 'flat') ? c.value / 100 : c.value * 10);
+    const best = list.filter((c) => !c.usageLimitTotal || (c.usedCount ?? 0) < c.usageLimitTotal).sort((a, b) => score(b) - score(a))[0];
+    return best ? { code: best.code, label: label(best), note: [best.minCartValue ? `On orders above ₹${Math.round(best.minCartValue / 100)}` : '', best.type === 'first_order' ? 'First order only' : ''].filter(Boolean).join(' · ') || 'T&C apply' } : null;
   }
   const send = (reply: FastifyReply, r: any) => (ok(r) ? reply.send(r.json) : relay(reply, r));
   const q = (req: FastifyRequest) => (req.query ?? {}) as Record<string, string>;
@@ -127,7 +154,7 @@ export function registerStoreCompat(app: FastifyInstance) {
     return reply.send(ok(r) ? r.json.items.map((p: any) => ({ slug: p.slug, name: p.name, image: p.images[0], price: p.fromPrice })) : []);
   });
   app.get(`${P}/cms/home`, async (req, reply) => {
-    const [cats, fresh, popular, biz] = await Promise.all([categories(req), list(req, { pageSize: '12', sort: 'new' }), list(req, { pageSize: '12', sort: 'popular' }), real(app, req, 'GET', '/store/home')]);
+    const [cats, fresh, popular, biz, coupon] = await Promise.all([categories(req), list(req, { pageSize: '12', sort: 'new' }), list(req, { pageSize: '12', sort: 'popular' }), real(app, req, 'GET', '/store/home'), homeCoupon()]);
     const top = cats.slice(0, 8); const pic = (i: number) => top[i % Math.max(1, top.length)]?.image ?? '/api/img/banner/1';
     const saved: any = ((await storeSettings()) as any).home ?? {};
     const sec = (k: string) => saved.sections?.[k] ?? {};
@@ -141,7 +168,7 @@ export function registerStoreCompat(app: FastifyInstance) {
     const DEFAULT_TITLE: Record<string, string> = { strip: 'Free shipping above ₹999 | Easy returns in 7 days', categories: 'Shop by category', sizes: 'Shop by size', trending: 'Trending now', occasions: 'Shop by occasion', newArrivals: 'New arrivals', lookbook: 'Lookbook' };
     const layout = order.map((k: string) => ({ key: k, enabled: sec(k).enabled !== false, title: sec(k).title || DEFAULT_TITLE[k] }));
     return reply.send({
-      layout, stripCards,
+      layout, stripCards, coupon,
       announcements: ['Free shipping on orders above Rs 999', 'Easy 7 day exchange'],
       banners: (biz.json?.banners ?? []).length
         ? biz.json.banners.map((b: any) => ({ id: b.id, title: b.title || 'Thunikart', subtitle: '', mobileImage: img(req, b.imageKey), desktopImage: img(req, b.imageKey), href: b.link || '/c/all' }))

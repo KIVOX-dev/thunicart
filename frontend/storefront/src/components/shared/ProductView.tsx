@@ -18,6 +18,7 @@ export function ProductView({ p }: { p: Product }) {
   const images = own.length ? own : general;
   return (
     <>
+      <div className="-mx-4 md:mx-0">
       {images.length ? (
         // key: a new colour starts again at its first photo
         <Gallery key={own.length ? color : 'general'} images={images} name={own.length ? `${p.name}, ${color}` : p.name} />
@@ -26,6 +27,7 @@ export function ProductView({ p }: { p: Product }) {
           No photos for {color} yet
         </div>
       )}
+      </div>
       <ProductBuy p={p} color={color} onColor={setColor} />
     </>
   );

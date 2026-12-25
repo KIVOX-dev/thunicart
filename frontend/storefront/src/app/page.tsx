@@ -4,7 +4,9 @@ import { sget } from '@/lib/server-api';
 import type { HomeData, Offer } from '@/lib/types';
 import { OffersGrid } from '@/components/shared/OffersList';
 import { HeroSlider } from '@/components/shared/HeroSlider';
-import { PillTabs } from '@/components/shared/PillTabs';
+import { HomeTabs } from '@/components/shared/HomeTabs';
+import { CouponTicket } from '@/components/shared/CouponTicket';
+import { RecentRow } from '@/components/shared/RecentlyViewed';
 import { TileRow } from '@/components/shared/TileRow';
 import { ProductRow } from '@/components/shared/ProductGrid';
 import { Photo, isDrawnArt } from '@/components/shared/Photo';
@@ -17,7 +19,7 @@ const h2 = 'mb-5 text-2xl md:text-4xl';
 const DEFAULT_TITLES: Record<string, string> = { strip: 'Free shipping above ₹999 | Easy returns in 7 days', categories: 'Shop by category', sizes: 'Shop by size', trending: 'Trending now', occasions: 'Shop by occasion', newArrivals: 'New arrivals', lookbook: 'Lookbook' };
 const SOFT = ['bg-orange-100', 'bg-teal-100', 'bg-navy-100'];
 
-/** Home: hero, colour strip, category tiles, shop by size, trending, shop by occasion, new arrivals and the lookbook. */
+/** Home: department tabs with round photos, the offer ticket, the banner, category tiles, sizes, trending, occasions, new arrivals, lookbook and continue browsing. */
 export default async function Home() {
   const h = await sget<HomeData>('/cms/home');
   const offers = ((await sget<Offer[]>('/offers')) ?? []).slice(0, 3);
@@ -30,16 +32,11 @@ export default async function Home() {
   const cats = h.categories ?? [];
   // A section with nothing to show is left out, so the page never has a heading over an empty gap.
   const parts: Record<string, React.ReactNode> = {
-    strip: (<>
-      <div className="mx-3 mt-4 flex items-center justify-between gap-3 rounded-2xl bg-gradient-to-r from-orange-100 via-orange-50 to-teal-100 px-4 py-3 md:mx-auto md:max-w-7xl md:px-6">
-        <p className="text-sm font-bold md:text-base">{title('strip')}</p>
-        {h.stripCards?.[0]?.title && <p className="hidden text-xs text-navy/70 sm:block">{h.stripCards[0].title}</p>}
-      </div>
-    </>),
+    strip: <CouponTicket coupon={h.coupon} fallback={title('strip')} />,
     categories: !cats.length ? null : (<>
-      <section aria-label="Shop by category" className="mt-6">
-        <PillTabs label="Categories" active="all" tabs={[{ key: 'all', label: 'All', href: '/c/all' }, ...cats.map((c) => ({ key: c.slug, label: c.name, href: `/c/${c.slug}` }))]} />
-        <TileRow label={title('categories')} tiles={(h.categoryCards ?? cats.map((c) => ({ title: c.name, link: `/c/${c.slug}`, image: c.image }))).map((c, i) => ({ key: `${i}-${c.title}`, label: c.title, href: c.link, image: c.image }))} />
+      <section aria-label={title('categories')} className="mx-auto max-w-7xl pt-8 md:pt-14">
+        <h2 className="px-4 text-xl md:px-6 md:text-3xl">{title('categories')}</h2>
+        <TileRow label={title('categories')} tiles={(h.categoryCards?.length ? h.categoryCards.map((c, i) => ({ key: `card-${i}-${c.title}`, label: c.title, href: c.link, image: c.image })) : cats.flatMap((c) => c.children.map((k) => ({ key: k.slug, label: k.name, href: `/c/${k.slug}`, image: k.image ?? c.image }))))} />
       </section>
     </>),
     sizes: !sizes.length ? null : (<>
@@ -79,9 +76,13 @@ export default async function Home() {
   };
   return (
     <>
-      <HeroSlider banners={h.banners.filter((b) => !isDrawnArt(b.desktopImage) && !isDrawnArt(b.mobileImage))} />
+      {/* Departments and their round photos, the offer ticket, the banner, then the sections in the order set in the admin. */}
+      <HomeTabs categories={cats} />
+      {layout.find((l) => l.key === 'strip')?.enabled !== false && parts.strip}
+      <div className="pt-3"><HeroSlider banners={h.banners.filter((b) => !isDrawnArt(b.desktopImage) && !isDrawnArt(b.mobileImage))} /></div>
       {parts.offers}
-      {layout.filter((l) => l.enabled).map((l) => <div key={l.key} className="contents">{parts[l.key]}</div>)}
+      {layout.filter((l) => l.enabled && l.key !== 'strip').map((l) => <div key={l.key} className="contents">{parts[l.key]}</div>)}
+      <RecentRow />
     </>
   );
 }

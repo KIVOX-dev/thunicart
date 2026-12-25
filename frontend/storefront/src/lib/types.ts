@@ -7,9 +7,11 @@ export interface Product {
 }
 export interface ProductList { items: Product[]; total: number; nextPage: number | null; facets: Facets }
 export interface Facets { sizes: string[]; colors: Array<{ name: string; hex: string }>; fabrics: string[]; brands: string[]; occasions: string[]; priceRanges: Array<{ key: string; label: string }> }
-export interface Category { slug: string; name: string; image: string; children: Array<{ slug: string; name: string }> }
+export interface Category { slug: string; name: string; image: string; children: Array<{ slug: string; name: string; image?: string | null }> }
 export interface Banner { id: string; title: string; subtitle: string; mobileImage: string; desktopImage: string; href: string }
-export interface HomeData { layout?: Array<{ key: string; enabled: boolean; title: string }>; stripCards?: Array<{ title: string }>; categoryCards?: Array<{ title: string; image: string; link: string }>; announcements: string[]; banners: Banner[]; categories: Category[]; sizes: string[]; occasions: Array<{ name: string; image: string; href: string }>; trending: Product[]; newArrivals: Product[]; lookbook: Array<{ image: string; title: string; href: string }>; contact: Contact }
+/** The best coupon anyone can use online now, shown as a ticket on the home page. */
+export interface HomeCoupon { code: string; label: string; note: string }
+export interface HomeData { coupon?: HomeCoupon | null; layout?: Array<{ key: string; enabled: boolean; title: string }>; stripCards?: Array<{ title: string }>; categoryCards?: Array<{ title: string; image: string; link: string }>; announcements: string[]; banners: Banner[]; categories: Category[]; sizes: string[]; occasions: Array<{ name: string; image: string; href: string }>; trending: Product[]; newArrivals: Product[]; lookbook: Array<{ image: string; title: string; href: string }>; contact: Contact }
 export interface Contact { name: string; address: string; phone: string; email: string; social: Array<{ label: string; href: string }> }
 export interface CmsPage { slug: string; title: string; body: string[]; updatedAt: string }
 export interface BlogPost { slug: string; title: string; excerpt: string; image: string; body: string[]; publishedAt: string }
@@ -29,7 +31,7 @@ export interface WalletEntry { id: string; at: string; note: string; amount: num
 export type OrderStatus = 'pending-payment' | 'paid' | 'packed' | 'shipped' | 'delivered' | 'cancelled' | 'return-requested' | 'returned';
 export interface Order {
   id: string; number: string; status: OrderStatus; createdAt: string; holdUntil: string | null; lines: PricedLine[]; totals: { subtotal: number; discount: number; shipping: number; tax: number | null; walletUsed: number; total: number };
-  address: Address; payment: { method: string; status: 'pending' | 'paid' | 'failed'; gatewayOrderId: string }; tracking: Array<{ status: string; at: string; note: string }>; awb: string | null; canCancel: boolean; returns: ReturnRequest[]; emailSent: boolean;
+  address: Address; payment: { method: string; status: 'pending' | 'paid' | 'failed'; gatewayOrderId: string; /** Which payment window to open: real Razorpay or the practice one. */ gateway?: 'razorpay' | 'mock'; /** Razorpay's public key id, from the backend. */ keyId?: string }; tracking: Array<{ status: string; at: string; note: string }>; awb: string | null; canCancel: boolean; returns: ReturnRequest[]; emailSent: boolean;
 }
 export interface ReturnRequest { id: string; orderId: string; kind: 'return' | 'exchange'; reason: string; lines: Array<{ variantId: string; qty: number; name: string }>; photos: string[]; status: 'requested' | 'approved' | 'rejected'; createdAt: string }
 export interface DeliveryCheck { pincode: string; ok: boolean; city: string; days: number; fee: number; cod: boolean; message: string }

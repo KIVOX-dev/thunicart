@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Order, StockBalance } from '../src/models';
 import { outbox } from '../src/adapters/email';
+import { checkoutSignature } from '../src/adapters/payments';
 import { setupTest, type TestCtx } from './helpers';
 import { A, fixtures, key, type Fx } from './b2.helpers';
 
@@ -42,6 +43,35 @@ describe('storefront orders', () => {
     expect((await t.api('POST', `${P}/mock/payments/${a.body.id}/succeed`, { cookies: { tk_guest_orders: c } })).status).toBe(200);
     expect((await t.api('GET', `${P}/orders/${a.body.id}`, { cookies: { tk_guest_orders: c } })).body.status).toBe('paid');
     expect((await Order.findById(a.body.id).lean() as any).invoiceNumber).toBeTruthy();
+  });
+
+  it('Razorpay: /pay gives the gateway order and key; only a correct signature for this order confirms it', async () => {
+    const a = await place({ lines: [{ variantId: fx.tee.id, qty: 1 }], address: form, email: 'demo@gmail.com', method: 'razorpay' });
+    const c = { tk_guest_orders: cookieOf(a) };
+    const p = await t.api('POST', `${P}/orders/${a.body.id}/pay`, { cookies: c, body: {} });
+    expect(p.status).toBe(200);
+    expect(p.body.payment).toMatchObject({ gateway: 'mock', keyId: 'rzp_test_mock' });
+    const rzpOrder = p.body.payment.gatewayOrderId; expect(rzpOrder).toMatch(/^order_mock_/);
+    const verify = (body: object) => t.api('POST', `${P}/orders/${a.body.id}/verify`, { cookies: c, body });
+    expect((await verify({ razorpay_order_id: rzpOrder, razorpay_payment_id: 'pay_1', razorpay_signature: 'forged' })).status).toBe(400);
+    expect((await verify({ razorpay_order_id: 'order_other', razorpay_payment_id: 'pay_1', razorpay_signature: checkoutSignature('order_other', 'pay_1') })).status).toBe(400);
+    expect((await t.api('GET', `${P}/orders/${a.body.id}`, { cookies: c })).body.status).toBe('pending-payment');
+    const ok = await verify({ razorpay_order_id: rzpOrder, razorpay_payment_id: 'pay_1', razorpay_signature: checkoutSignature(rzpOrder, 'pay_1') });
+    expect(ok.status).toBe(200); expect(ok.body.status).toBe('paid'); expect(ok.body.payment.status).toBe('paid');
+    expect((await Order.findById(a.body.id).lean() as any).razorpayPaymentId).toBe('pay_1');
+    // Sent twice (a retry): still one paid order, no error.
+    expect((await verify({ razorpay_order_id: rzpOrder, razorpay_payment_id: 'pay_1', razorpay_signature: checkoutSignature(rzpOrder, 'pay_1') })).body.status).toBe('paid');
+    // Another browser cannot pay or verify this order.
+    expect((await t.api('POST', `${P}/orders/${a.body.id}/pay`, { body: {} })).status).toBe(404);
+  });
+
+  it('Razorpay: a payment after the hold ran out is not confirmed by the browser', async () => {
+    const a = await place({ lines: [{ variantId: fx.tee.id, qty: 1 }], address: form, email: 'demo@gmail.com', method: 'razorpay' });
+    const c = { tk_guest_orders: cookieOf(a) };
+    const rzpOrder = a.body.payment.gatewayOrderId;
+    await Order.updateOne({ _id: a.body.id }, { $set: { holdExpiresAt: new Date(Date.now() - 60_000) } });
+    const r = await t.api('POST', `${P}/orders/${a.body.id}/verify`, { cookies: c, body: { razorpay_order_id: rzpOrder, razorpay_payment_id: 'pay_late', razorpay_signature: checkoutSignature(rzpOrder, 'pay_late') } });
+    expect(r.status).toBe(200); expect(r.body.status).not.toBe('paid');
   });
 
   it('checks the fields, and a guest can cancel before packing', async () => {

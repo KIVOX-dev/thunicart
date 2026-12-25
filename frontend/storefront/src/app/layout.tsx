@@ -42,7 +42,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           <DesktopHeader categories={categories} />
           <MobileHeader categories={categories} />
           <SideMenu categories={categories} />
-          <SearchPanel />
+          <SearchPanel categories={categories} />
           <CartDrawer />
           <main id="main" className="min-h-[60vh] pb-24 md:pb-0">{children}</main>
           <Footer categories={categories} contact={home?.contact ?? FALLBACK} />

@@ -1,27 +1,29 @@
 'use client';
 import { useState } from 'react';
 import type { Checkout } from '../shared/use-checkout';
-import { AddressSection, CouponBox, DeliverySection, PaymentSection, Problems, Summary } from '../shared/CheckoutParts';
+import { AddressSection, Card, CouponBox, DeliverySection, PaymentSection, Problems, Summary } from '../shared/CheckoutParts';
+import { CheckoutSteps } from '../shared/CheckoutSteps';
 
-const STEPS = ['Address', 'Delivery', 'Payment', 'Review'] as const;
-
-/** Phone checkout: one short step at a time on a single page, with a sticky button for the next action. */
+/**
+ * Phone checkout in two steps under the Bag, Address, Payment line: first the contact and address cards, then delivery, coupon, payment and
+ * the order summary. Back and Continue (or Place order) stay at the bottom of the screen.
+ */
 export function CheckoutMobile({ c }: { c: Checkout }) {
-  const [step, setStep] = useState(0);
+  const [step, setStep] = useState<1 | 2>(1);
   const blocked = (c.cart.pricing?.unavailable.length ?? 0) > 0 || !c.cart.pricing;
   const needAddress = c.addressId === 'new' && (!c.form.name || !c.form.mobile || !c.form.line1 || !c.form.city || c.form.pincode.length !== 6);
-  const canNext = step === 0 ? !needAddress && (c.user || /^\S+@\S+\.\S+$/.test(c.email)) : step === 1 ? !!c.dc?.ok : true;
+  const canNext = !needAddress && (!!c.user || /^\S+@\S+\.\S+$/.test(c.email)) && (c.addressId !== 'new' || !!c.dc?.ok);
   return (
-    <form onSubmit={(e) => { e.preventDefault(); if (step < 3) setStep((s) => s + 1); else void c.place(); }} noValidate aria-label="Checkout" className="flex flex-col gap-5 pb-28">
-      <ol className="flex gap-1 text-[11px] font-medium uppercase tracking-wider" aria-label="Steps">{STEPS.map((s, n) => <li key={s} aria-current={n === step ? 'step' : undefined} className={`flex-1 border-b-2 pb-1 ${n === step ? 'border-teal text-navy' : n < step ? 'border-navy text-navy' : 'border-line text-muted'}`}>{n + 1}. {s}</li>)}</ol>
-      <Problems c={c} />
-      {step === 0 && <AddressSection c={c} />}
-      {step === 1 && <><DeliverySection c={c} /><CouponBox c={c} /></>}
-      {step === 2 && <PaymentSection c={c} />}
-      {step === 3 && <><h2 className="text-sm">4. Review</h2><Summary c={c} /></>}
-      <div className="fixed inset-x-3 bottom-[calc(5.75rem+env(safe-area-inset-bottom))] z-50 flex gap-2 rounded-3xl bg-white p-2.5 shadow-overlay ring-2 ring-navy-100">
-        {step > 0 && <button type="button" onClick={() => setStep((s) => s - 1)} className="min-h-12 rounded-full font-semibold tk-press hover:bg-navy hover:text-white border-2 border-navy px-5 text-sm">Back</button>}
-        <button type="submit" disabled={step < 3 ? !canNext : c.placing || blocked} aria-busy={c.placing} className="min-h-12 flex-1 rounded-sm bg-orange text-sm font-semibold uppercase tracking-wider text-navy disabled:opacity-50">{step < 3 ? 'Continue' : c.placing ? 'Placing your order…' : c.method === 'cod' ? 'Place order' : 'Place order and pay'}</button>
+    <form onSubmit={(e) => { e.preventDefault(); if (step === 1) { setStep(2); window.scrollTo({ top: 0 }); } else void c.place(); }} noValidate aria-label="Checkout" className="pb-28">
+      <div className="-mx-4 mb-4"><CheckoutSteps step={step} /></div>
+      <div className="flex flex-col gap-4">
+        <Problems c={c} />
+        {step === 1 && <AddressSection c={c} />}
+        {step === 2 && <><DeliverySection c={c} /><Card title="Apply coupon"><CouponBox c={c} /></Card><PaymentSection c={c} /><Card title="Order summary"><Summary c={c} /></Card></>}
+      </div>
+      <div className="fixed inset-x-0 bottom-0 z-50 flex gap-2 border-t-2 border-navy-50 bg-white px-3 pb-[max(0.6rem,env(safe-area-inset-bottom))] pt-2.5 shadow-overlay">
+        <button type="button" onClick={() => (step === 2 ? setStep(1) : window.history.back())} className="tk-press min-h-12 flex-1 rounded-xl border-2 border-navy-100 text-base font-bold">{step === 2 ? 'Back' : 'Cancel'}</button>
+        <button type="submit" disabled={step === 1 ? !canNext : c.placing || blocked} aria-busy={c.placing} className="tk-press min-h-12 flex-[1.6] rounded-xl bg-orange text-base font-extrabold text-navy shadow-soft disabled:opacity-50">{step === 1 ? 'Continue' : c.placing ? 'Placing your order…' : c.method === 'cod' ? 'Place order' : 'Place order and pay'}</button>
       </div>
     </form>
   );

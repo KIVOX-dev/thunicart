@@ -36,6 +36,18 @@ describe('photos per colour', () => {
     expect(hex.Blue).toBe('#2F5DA8'); // the fixture tee comes in Blue only
   });
 
+  it('home: categories carry a real product photo, and the best online coupon is offered for the ticket strip', async () => {
+    await t.api('POST', '/api/v1/coupons', { token: t.adminToken, body: { code: 'SAVE50', name: 'Save 50', type: 'flat', value: 5000, kind: 'general', channels: ['ONLINE'], active: true }, headers: { 'idempotency-key': `k-${Date.now()}` } });
+    // The tee goes into "Bra", one of the storefront's departments (Innerwear), so it shows on the home page with its photo.
+    const cat = await t.api('POST', '/api/v1/categories', { token: t.adminToken, body: { name: 'Bra' } });
+    expect([200, 201]).toContain(cat.status);
+    await t.api('PUT', `/api/v1/items/${fx.tee.itemId}`, { token: t.adminToken, body: { categoryId: cat.body.id } });
+    const h = (await t.api('GET', '/shop/api/v1/cms/home')).body;
+    expect(h.coupon).toMatchObject({ code: 'SAVE50', label: 'Flat ₹50 off' });
+    const withPhoto = h.categories.flatMap((c: any) => [c.image, ...c.children.map((k: any) => k.image)]).filter((u: string | null) => u && /\/media\/images\/products\//.test(u));
+    expect(withPhoto.length).toBeGreaterThan(0); // the tee has images/products/main.png from the first test
+  });
+
   it('one size chart per product: 1 MB at most, and the storefront gets its link', async () => {
     const ask = (size: number) => t.api('POST', '/api/v1/uploads/presign', { token: t.adminToken, body: { purpose: 'size_chart', filename: 'chart.png', contentType: 'image/png', size } });
     expect((await ask(1024 * 1024)).status).toBe(201);

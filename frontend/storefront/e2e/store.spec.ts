@@ -3,7 +3,8 @@ import { addToBag, noSidewaysScroll, products, resetMock, signIn, stocked } from
 
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==', 'base64');
 
-test.beforeEach(async ({ request, context }) => { await resetMock(request); await context.clearCookies(); });
+// The cookie question is answered up front: it is a floating card that would otherwise cover buttons near the bottom of the screen.
+test.beforeEach(async ({ request, context }) => { await resetMock(request); await context.clearCookies(); await context.addInitScript(() => { try { localStorage.setItem('tk.consent.v1', JSON.stringify({ choice: 'all', v: 1 })); } catch { /* */ } }); });
 
 /** A product costing 1,000 or more with plenty of stock, so SAVE10 applies and the wallet only covers part of the bill. */
 async function bigItem(request: Parameters<typeof stocked>[0]) {
@@ -18,18 +19,22 @@ test.describe('home and header', () => {
     await page.goto('/');
     await expect(page.getByRole('region', { name: 'Featured' })).toBeVisible();
     const order = await page.locator('main section[aria-label]').evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')));
-    expect(order.slice(0, 7)).toEqual(['Featured', 'Shop by category', 'Shop by size', 'Trending now', 'Shop by occasion', 'New arrivals', 'Lookbook']);
-    await expect(page.getByRole('list', { name: 'Shop by category' }).getByRole('link')).toHaveCount(2); // the store is for Men and Women only
-    await expect(page.getByRole('region', { name: 'Shop by category' })).toContainText('Women');
-    await expect(page.getByRole('region', { name: 'Shop by category' })).toContainText('Men');
+    expect(order.slice(0, 8)).toEqual(['Shop by department', 'Featured', 'Shop by category', 'Shop by size', 'Trending now', 'Shop by occasion', 'New arrivals', 'Lookbook']);
+    await expect(page.getByRole('tabpanel', { name: 'Departments' }).getByRole('link')).toHaveCount(2); // the store is for Men and Women only
+    await expect(page.getByRole('region', { name: 'Shop by department' })).toContainText('Women');
+    await expect(page.getByRole('region', { name: 'Shop by department' })).toContainText('Men');
+    // A department tab shows that department's categories as round photos.
+    await page.getByRole('tab', { name: 'Women' }).click();
+    await expect(page.getByRole('tabpanel', { name: 'Women categories' }).getByRole('link').first()).toBeVisible();
     await expect(page.getByRole('region', { name: 'Shop by size' }).getByRole('link', { name: 'M', exact: true })).toBeVisible();
-    await expect(page.getByRole('contentinfo').getByRole('navigation', { name: 'Quick shop' })).toBeVisible();
-    await expect(page.getByRole('contentinfo').getByLabel('Newsletter')).toBeVisible();
     if (isMobile) {
       await expect(page.getByRole('navigation', { name: 'Main tabs' })).toBeVisible();
-      for (const t of ['Home', 'Categories', 'Wishlist', 'Cart', 'Account']) await expect(page.getByRole('navigation', { name: 'Main tabs' })).toContainText(t);
+      for (const t of ['Home', 'Categories', 'Sale', 'Wishlist', 'Bag']) await expect(page.getByRole('navigation', { name: 'Main tabs' })).toContainText(t);
     } else {
       await expect(page.getByRole('navigation', { name: 'Main tabs' })).toBeHidden();
+      // The footer is shown on a wide screen only (phones have the bottom tabs and the side menu).
+      await expect(page.getByRole('contentinfo').getByRole('navigation', { name: 'Quick shop' })).toBeVisible();
+      await expect(page.getByRole('contentinfo').getByLabel('Newsletter')).toBeVisible();
       const nav = page.getByRole('navigation', { name: 'Categories' }).filter({ visible: true });
       for (const t of ['Women', 'Men', 'Sale', 'Bestseller']) await expect(nav.getByRole('link', { name: t, exact: true })).toBeVisible();
       await expect(nav.getByRole('link', { name: 'Innerwear', exact: true })).toHaveCount(0); // sub types only show in the drop down
@@ -80,10 +85,11 @@ test.describe('listing', () => {
     const count = page.getByTestId('result-count');
     const before = await count.textContent();
     if (isMobile) {
-      await page.getByRole('button', { name: /^Filter/ }).click();
-      const s = page.getByRole('dialog', { name: 'Filters' });
-      await s.getByRole('button', { name: 'M', exact: true }).click();
-      await s.getByRole('button', { name: /Show \d+ items/ }).click();
+      // The floating bar: Size opens a tick list.
+      await page.getByTestId('filter-bar').getByRole('button', { name: 'Size', exact: true }).click();
+      const s = page.getByRole('dialog', { name: 'Size' });
+      await s.getByRole('checkbox', { name: 'M', exact: true }).check();
+      await s.getByRole('button', { name: 'Show results' }).click();
     } else {
       await page.getByRole('complementary', { name: 'Filters' }).getByRole('button', { name: 'M', exact: true }).click();
     }
@@ -93,7 +99,7 @@ test.describe('listing', () => {
     await expect(page).toHaveURL(/size=M/);
     if (!isMobile) await expect(page.getByRole('complementary', { name: 'Filters' }).getByRole('button', { name: 'M', exact: true })).toHaveAttribute('aria-pressed', 'true');
     if (isMobile) {
-      await page.getByRole('button', { name: 'Sort' }).click();
+      await page.getByTestId('filter-bar').getByRole('button', { name: 'Sort', exact: true }).click();
       await page.getByRole('dialog', { name: 'Sort by' }).getByRole('button', { name: 'Price: low to high' }).click();
     } else {
       await page.getByRole('combobox', { name: 'Sort products' }).selectOption('price-asc');
@@ -266,7 +272,7 @@ test.describe('bag, coupon and stock problems', () => {
     const gone = page.getByTestId('unavailable');
     await expect(gone).toContainText(p.name);
     await expect(gone).toContainText(`Only ${v.stock} left`);
-    await expect(page.getByRole('link', { name: 'Checkout' })).toHaveAttribute('aria-disabled', 'true');
+    await expect(page.getByTestId('place-order').filter({ visible: true })).toHaveAttribute('aria-disabled', 'true');
     await gone.getByRole('button', { name: 'Remove' }).click();
     await expect(page.getByText('Your bag is empty')).toBeVisible();
   });
@@ -318,13 +324,11 @@ async function placeOrder(page: Page, isMobile: boolean, opts: { wallet?: boolea
   await page.getByLabel('Address line 1').fill('12 Temple Street');
   await page.getByLabel('City').fill('Coimbatore');
   await page.getByRole('textbox', { name: 'Pincode' }).fill('641016');
-  const next = async () => { if (isMobile) await page.getByRole('button', { name: 'Continue' }).click(); };
-  await next(); // address -> delivery (a phone shows the delivery step after Continue)
+  // A phone has two steps: the address, then delivery, payment and the summary together.
+  if (isMobile) await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect(page.getByTestId('checkout-delivery')).toContainText('Coimbatore: Delivery in 2 days');
-  await next(); // delivery -> payment
   if (opts.cod) await page.getByRole('radio', { name: /Cash on delivery/ }).check();
   if (opts.wallet) await page.getByRole('checkbox', { name: /Use my wallet/ }).check();
-  await next(); // payment -> review
   await page.getByRole('button', { name: /^Place order/ }).click();
 }
 
@@ -335,9 +339,10 @@ test.describe('checkout and the whole order, in mock mode', () => {
 
     // Browse and filter.
     await page.goto('/');
-    await page.getByRole('navigation', { name: 'Categories' }).getByRole('link', { name: 'Women', exact: true }).click();
+    if (isMobile) await page.getByRole('tabpanel', { name: 'Departments' }).getByRole('link', { name: 'Women', exact: true }).click();
+    else await page.getByRole('navigation', { name: 'Categories' }).getByRole('link', { name: 'Women', exact: true }).click();
     await expect(page).toHaveURL(/\/c\/women/);
-    if (isMobile) { await page.getByRole('button', { name: /^Filter/ }).click(); const s = page.getByRole('dialog', { name: 'Filters' }); await s.getByRole('button', { name: 'L', exact: true }).click(); await s.getByRole('button', { name: /Show \d+ items/ }).click(); }
+    if (isMobile) { await page.getByTestId('filter-bar').getByRole('button', { name: 'Size', exact: true }).click(); const s = page.getByRole('dialog', { name: 'Size' }); await s.getByRole('checkbox', { name: 'L', exact: true }).check(); await s.getByRole('button', { name: 'Show results' }).click(); }
     else await page.getByRole('complementary', { name: 'Filters' }).getByRole('button', { name: 'L', exact: true }).click();
     await expect(page).toHaveURL(/size=L/);
 
@@ -418,11 +423,9 @@ test.describe('checkout and the whole order, in mock mode', () => {
     await page.getByLabel('Address line 1').fill('5 Market Road');
     await page.getByLabel('City').fill('Coimbatore');
     await page.getByRole('textbox', { name: 'Pincode' }).fill('641016');
-    if (isMobile) await page.getByRole('button', { name: 'Continue' }).click();
+    if (isMobile) await page.getByRole('button', { name: 'Continue', exact: true }).click();
     await expect(page.getByTestId('checkout-delivery')).toBeVisible();
-    if (isMobile) await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('radio', { name: /Cash on delivery/ }).check();
-    if (isMobile) await page.getByRole('button', { name: 'Continue' }).click();
     await page.getByRole('button', { name: 'Place order', exact: true }).click();
     await expect(page.getByTestId('order-success')).toBeVisible();
     await expect(page.getByText('Pay when it arrives').first()).toBeVisible();
