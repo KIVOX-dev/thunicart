@@ -58,6 +58,8 @@ export const Item = defineModel('Item', 'items', {
   gstRateOverride: { type: Number, default: null },
   gstOverrideReason: String,
   images: [String],
+  /** Photos per colour, as { colour name: [image keys] }. The website shows these when the shopper picks that colour; a colour with none shows `images`. */
+  colorImages: { type: Object, default: {} },
   video: String,
   sizeChart: String,
   showOnWebsite: { type: Boolean, default: false },

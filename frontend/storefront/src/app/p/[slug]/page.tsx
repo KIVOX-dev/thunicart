@@ -5,9 +5,8 @@ import { SITE_URL } from '@/lib/config';
 import { sget } from '@/lib/server-api';
 import type { Product, ProductList } from '@/lib/types';
 import { DetailTabs } from '@/components/shared/DetailTabs';
-import { Gallery } from '@/components/shared/Gallery';
 import { ProductGrid } from '@/components/shared/ProductGrid';
-import { ProductBuy } from '@/components/shared/ProductBuy';
+import { ProductView } from '@/components/shared/ProductView';
 import { RecentlyViewed } from '@/components/shared/RecentlyViewed';
 
 type Props = { params: Promise<{ slug: string }> };
@@ -38,8 +37,7 @@ export default async function ProductPage({ params }: Props) {
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
       <nav aria-label="Breadcrumb" className="mb-4 text-xs font-medium text-muted"><ol className="flex gap-1"><li><Link href="/" className="hover:underline">Home</Link></li><li aria-hidden>/</li><li><Link href={`/c/${p.categorySlug}`} className="hover:underline">{p.category}</Link></li><li aria-hidden>/</li><li><Link href={`/c/${p.subSlug}`} className="hover:underline">{p.typeName}</Link></li><li aria-hidden>/</li><li aria-current="page" className="text-navy">{p.name}</li></ol></nav>
       <div className="grid gap-8 md:grid-cols-[1.2fr_1fr] md:gap-12">
-        <Gallery images={p.images} name={p.name} />
-        <ProductBuy p={p} />
+        <ProductView p={p} />
       </div>
       <div className="mt-12"><DetailTabs p={p} /></div>
       {related.length > 0 && <section aria-label="Related products" className="mt-12"><h2 className="mb-5 text-2xl md:text-4xl">You may also like</h2><ProductGrid items={related} /></section>}

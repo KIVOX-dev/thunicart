@@ -2,7 +2,7 @@
 export interface ProductVariant { id: string; size: string; color: string; mrp: number; price: number; offer: number | null; stock: number; barcode: string }
 export interface Product {
   id: string; slug: string; code: string; name: string; category: string; categorySlug: string; subSlug: string; typeSlug: string; typeName: string; brand: string; fabric: string; occasion: string; description: string; details: string[];
-  images: string[]; videoUrl: string | null; sizeChart: Array<{ size: string; chest: string; length: string }>; variants: ProductVariant[]; colors: Array<{ name: string; hex: string }>;
+  images: string[]; /** Photos per colour name. The product page switches to these when that colour is picked. */ colorImages?: Record<string, string[]>; videoUrl: string | null; sizeChart: Array<{ size: string; chest: string; length: string }>; variants: ProductVariant[]; colors: Array<{ name: string; hex: string }>;
   isNew: boolean; trending: boolean; popularity: number; createdAt: string; discountPct: number; lowStock: boolean; inStock: boolean; fromPrice: number; fromMrp: number;
 }
 export interface ProductList { items: Product[]; total: number; nextPage: number | null; facets: Facets }

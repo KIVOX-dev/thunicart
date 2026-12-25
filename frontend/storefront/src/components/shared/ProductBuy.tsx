@@ -14,12 +14,15 @@ import { useWish } from './wish-context';
  * The buying panel: colour swatches, size buttons (sold out sizes are crossed out, never hidden), the price block, a delivery check by
  * pincode, the stock message, Add to cart, Buy now, wishlist and compare. On phones Add to cart is a sticky bar.
  */
-export function ProductBuy({ p }: { p: Product }) {
+export function ProductBuy({ p, color: picked, onColor }: { p: Product; color?: string; onColor?: (c: string) => void }) {
   const cart = useCart();
   const wish = useWish();
   const router = useRouter();
   const { toast } = useToast();
-  const [color, setColor] = useState(p.colors[0]!.name);
+  // The colour can be held by the page (so the photos follow it) or kept here.
+  const [own, setOwn] = useState(p.colors[0]!.name);
+  const color = picked ?? own;
+  const setColor = (c: string) => { setOwn(c); onColor?.(c); };
   const [size, setSize] = useState<string>('');
   const [pin, setPin] = useState('');
   const [dc, setDc] = useState<DeliveryCheck | null>(null);

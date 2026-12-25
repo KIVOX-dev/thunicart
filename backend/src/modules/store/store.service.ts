@@ -216,7 +216,7 @@ async function productView(item: any, variants: any[], av: Map<string, number>, 
   const prices = vs.map((v) => v.price); const mrps = vs.map((v) => v.mrp);
   const lowest = vs.reduce((m, v) => (v.price < m.price ? v : m), vs[0]!);
   return {
-    id: String(item._id), slug: item.slug, name: item.name, description: item.description ?? '', images: item.images ?? [], video: item.video ?? null, sizeChart: item.sizeChart ?? null, section: item.section ?? null,
+    id: String(item._id), slug: item.slug, name: item.name, description: item.description ?? '', images: item.images ?? [], colorImages: item.colorImages ?? {}, video: item.video ?? null, sizeChart: item.sizeChart ?? null, section: item.section ?? null,
     category: names.cat.get(String(item.categoryId)) ?? null, brand: names.brand.get(String(item.brandId)) ?? null, fabric: item.fabric ?? null, occasion: item.occasion ?? null,
     priceFrom: Math.min(...prices), priceTo: Math.max(...prices), mrpFrom: Math.min(...mrps), discountPercent: lowest.discountPercent, currency: 'INR' as const,
     colors: [...new Set(vs.map((v) => v.color).filter(Boolean))], sizes: [...new Set(vs.map((v) => v.size).filter(Boolean))], variants: vs,

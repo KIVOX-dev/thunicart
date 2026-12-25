@@ -18,7 +18,7 @@ const PRICE_RANGES = [{ key: 'u500', label: 'Under Rs 500', min: 0, max: 49999 }
 const SORT: Record<string, string> = { new: 'new', 'price-asc': 'price_asc', 'price-desc': 'price_desc', discount: 'discount', popular: 'popularity' };
 /** The imported sheet has about 30 raw categories. The store menu shows a few departments, each with its raw categories under it. */
 const GROUPS: Array<{ slug: string; name: string; kids: string[] }> = [
-  { slug: 'kurtis-and-sets', name: 'Kurtis and Sets', kids: ['kurties', 'kurti', '2-pieces-set'] },
+  { slug: 'kurtis-and-sets', name: 'Kurtis and Sets', kids: ['kurties', 'kurti', '2-pieces-set', 'salwar'] },
   { slug: 'innerwear', name: 'Innerwear', kids: ['bra', 'panties', 'slips', 'slip', 'petty-coat'] },
   { slug: 'nightwear', name: 'Nightwear', kids: ['nighties', 'night-suite'] },
   { slug: 'bottoms', name: 'Leggings and Bottoms', kids: ['leggings', 'leggins', 'capri', 'shimmer', 'shorts', 'pant', 't-shirt'] },
@@ -26,7 +26,7 @@ const GROUPS: Array<{ slug: string; name: string; kids: string[] }> = [
   { slug: 'kids', name: 'Kids', kids: ['anika', 'nylah'] },
   { slug: 'accessories', name: 'Shawls and More', kids: ['shawl', 'plain', 'falls', 'towels', 'hand-kerchiefs', 'socks'] },
 ];
-const NICE: Record<string, string> = { kurties: 'Kurtis', kurti: 'Kurtis', bra: 'Bras', slip: 'Slips', leggins: 'Leggings', dothi: 'Dhotis', 'petty-coat': 'Petticoats', 'night-suite': 'Night Suits', 'hand-kerchiefs': 'Handkerchiefs', falls: 'Saree Falls', vest: 'Vests', brief: 'Briefs', trunk: 'Trunks', drawer: 'Drawers', jetty: 'Jetty', shawl: 'Shawls', plain: 'Plain Shawls', anika: 'Kids Sets', nylah: 'Kids Frocks', pant: 'Pants', 't-shirt': 'T-Shirts', shimmer: 'Shimmer Leggings', capri: 'Capris' };
+const NICE: Record<string, string> = { kurties: 'Kurtis', kurti: 'Kurtis', bra: 'Bras', slip: 'Slips', leggins: 'Leggings', dothi: 'Dhotis', 'petty-coat': 'Petticoats', 'night-suite': 'Night Suits', 'hand-kerchiefs': 'Handkerchiefs', falls: 'Saree Falls', vest: 'Vests', brief: 'Briefs', trunk: 'Trunks', drawer: 'Drawers', jetty: 'Jetty', shawl: 'Shawls', plain: 'Plain Shawls', anika: 'Kids Sets', nylah: 'Kids Frocks', pant: 'Pants', 't-shirt': 'T-Shirts', shimmer: 'Shimmer Leggings', capri: 'Capris', salwar: 'Salwar Sets' };
 /** "MLXL2XL" in the sheet means one stock line sold in several sizes: show it as "M / L / XL / 2XL". */
 const niceSize = (z?: string | null) => { const t = (z ?? '').trim(); if (!t) return 'Free Size'; const m = t.toUpperCase().match(/^(?:[2-6]XL|XXXL|XXL|XL|XS|S|M|L)+$/) ? t.toUpperCase().match(/[2-6]XL|XXXL|XXL|XL|XS|S|M|L/g) : null; return m && m.length > 1 ? m.join(' / ') : t; };
 /** "VC-Kurties-M-10675" reads better as "VC Kurti 10675". Other names are only tidied. */
@@ -35,6 +35,9 @@ const niceName = (n: string, brand?: string | null) => {
   if (k) return `${(brand || k[1]!).toUpperCase()} Kurti ${k[2]}`;
   return n.replace(/\s*-\s*/g, ' ').replace(/\s+/g, ' ').trim().toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase()).replace(/\b(Rl|Vd|Vc|Sh|Rd|Ss|Ccd|Adv|Arm|Kq|Mi|Xl|Xxl|[2-6]xl|Clr|Oe|Rn)\b/g, (c) => c.toUpperCase());
 };
+/** Swatch colours for the colour names used in the stock sheets. Unknown names get a neutral grey instead of all looking the same. */
+const HEX: Record<string, string> = { black: '#1A1A1A', white: '#FFFFFF', skin: '#E8C4A8', beige: '#D9C3A5', nude: '#E3BC9A', blue: '#2F5DA8', navy: '#1F2A5C', green: '#2E8B57', red: '#C0392B', maroon: '#7B1E2B', pink: '#E58FB0', yellow: '#F2C94C', orange: '#F2994A', brown: '#7B4B2A', grey: '#8A8F98', gray: '#8A8F98', purple: '#7D4FA0', violet: '#7D4FA0', cream: '#F3E9D2', peach: '#F6B99A', gold: '#C9A227', silver: '#C0C0C0' };
+const hexOf = (c: string) => { const k = c.trim().toLowerCase(); if (HEX[k]) return HEX[k]!; if (/assort|multi|mixed/.test(k)) return 'conic-gradient(#C0392B, #F2C94C, #2E8B57, #2F5DA8, #C0392B)'; return '#B8BCC4'; };
 const slugify = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 const title = (s: string) => s.toLowerCase().replace(/\b[a-z]/g, (c) => c.toUpperCase());
 
@@ -55,14 +58,16 @@ export function registerStoreCompat(app: FastifyInstance) {
     const type = artTypeFor(slugify(p.category ?? ''), p.name ?? ''); const seed = encodeURIComponent(p.variants?.[0]?.itemCode ?? p.id);
     return [1, 2, 3].map((n) => `${base(req)}/media/art/${type}/${seed}/${n}.svg`);
   };
+  /** Photos per colour ({ colour: [urls] }), keyed the same way as the variants' colour so the product page can switch photos with the swatch. */
+  const colorPics = (req: FastifyRequest, p: any) => Object.fromEntries(Object.entries<string[]>(p.colorImages ?? {}).filter(([, v]) => Array.isArray(v) && v.length).map(([c, v]) => [c || 'Standard', v.map((k) => img(req, k))]));
   const product = (req: FastifyRequest, p: any) => {
     const variants = (p.variants ?? []).map((v: any) => ({ id: v.id, size: niceSize(v.size), color: v.color || 'Standard', mrp: v.mrp ?? v.price, price: v.price, offer: v.price < (v.mrp ?? v.price) ? v.price : null, stock: v.available ?? 0, barcode: v.itemCode ?? '' }));
     const inStock = variants.some((v: any) => v.stock > 0);
     return {
       id: p.id, slug: p.slug, code: p.variants?.[0]?.itemCode ?? '', name: niceName(p.name, p.brand), category: NICE[slugify(p.category ?? '')] ?? title(p.category ?? ''), categorySlug: slugify(p.category ?? 'all'), subSlug: '', brand: p.brand ?? '', fabric: p.fabric ?? '', occasion: p.occasion ?? '',
       description: p.description ?? '', details: [p.brand && `Brand: ${p.brand}`, p.fabric && `Fabric: ${p.fabric}`, p.variants?.[0]?.itemCode && `Item code: ${p.variants[0].itemCode}`].filter(Boolean),
-      images: pics(req, p), videoUrl: null, sizeChart: [], variants,
-      colors: ((p.colors ?? []).length ? p.colors : ['Standard']).map((c: any) => (typeof c === 'string' ? { name: c, hex: '#0B1B54' } : c)), isNew: false, trending: false, popularity: 0, createdAt: p.createdAt ?? '',
+      images: pics(req, p), colorImages: colorPics(req, p), videoUrl: null, sizeChart: [], variants,
+      colors: ((p.colors ?? []).length ? p.colors : ['Standard']).map((c: any) => (typeof c === 'string' ? { name: c, hex: hexOf(c) } : c)), isNew: false, trending: false, popularity: 0, createdAt: p.createdAt ?? '',
       discountPct: Math.round(p.discountPercent ?? 0), lowStock: variants.some((v: any) => v.stock > 0 && v.stock <= 3), inStock, fromPrice: p.priceFrom ?? 0, fromMrp: p.mrpFrom ?? p.priceFrom ?? 0,
     };
   };
