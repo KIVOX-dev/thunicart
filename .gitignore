@@ -15,7 +15,10 @@ frontend/admin/dev-dist
 frontend/admin/test-results
 frontend/admin/playwright-report
 frontend/storefront/.next
-frontend/storefront/.next-test
+frontend/storefront/.next-*
 frontend/storefront/playwright-report
 frontend/storefront/test-results
-frontend/storefront/.next-test
+frontend/storefront/.next-*
+# one-off scripts Claude or a developer writes while testing
+*.tmp.mjs
+*.tmp.ts
