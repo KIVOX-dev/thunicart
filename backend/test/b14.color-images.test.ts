@@ -35,4 +35,15 @@ describe('photos per colour', () => {
     const hex = Object.fromEntries(shop.body.colors.map((c: any) => [c.name, c.hex]));
     expect(hex.Blue).toBe('#2F5DA8'); // the fixture tee comes in Blue only
   });
+
+  it('one size chart per product: 1 MB at most, and the storefront gets its link', async () => {
+    const ask = (size: number) => t.api('POST', '/api/v1/uploads/presign', { token: t.adminToken, body: { purpose: 'size_chart', filename: 'chart.png', contentType: 'image/png', size } });
+    expect((await ask(1024 * 1024)).status).toBe(201);
+    expect((await ask(1024 * 1024 + 1)).status).toBe(400);
+    const r = await t.api('PUT', `/api/v1/items/${fx.tee.itemId}`, { token: t.adminToken, body: { sizeChart: 'size-charts/2026/12/abc-chart.png', showOnWebsite: true } });
+    expect(r.status).toBe(200);
+    const shop = await t.api('GET', `/shop/api/v1/catalog/products/${r.body.slug}`);
+    expect(shop.body.sizeChartImage).toMatch(/\/media\/size-charts\/2026\/12\/abc-chart\.png$/);
+    expect((await t.api('GET', '/media/imports/secret.xlsx')).status).toBe(404); // only photos and size charts are served
+  });
 });

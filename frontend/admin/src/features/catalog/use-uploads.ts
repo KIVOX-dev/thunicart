@@ -24,6 +24,9 @@ interface Media { imageKeys: string[]; colorKeys?: Record<string, string[]>; vid
 
 /** Product photo rules, shown on the upload card and checked before anything is sent. The server refuses a product photo over 1 MB too. */
 export const PHOTO_RULES = { maxPerSet: 7, maxBytes: 1024 * 1024, types: ['image/jpeg', 'image/png', 'image/webp'], card: '3:4 portrait, 900 × 1200 px' } as const;
+/** The size chart: one per product (its parent code, every colour), shown behind "Size chart" on the website. */
+export const SIZE_CHART_RULES = { maxBytes: 1024 * 1024, types: ['image/jpeg', 'image/png', 'image/webp', 'application/pdf'], sizing: 'at least 1000 px wide, portrait or landscape' } as const;
+const chartProblem = (f: File) => (!(SIZE_CHART_RULES.types as readonly string[]).includes(f.type) ? `${f.name}: use a JPG, PNG, WebP or PDF file` : f.size > SIZE_CHART_RULES.maxBytes ? `${f.name} is ${(f.size / 1048576).toFixed(1)} MB. The size chart must be 1 MB or less.` : null);
 const photoProblem = (f: File) => (!(PHOTO_RULES.types as readonly string[]).includes(f.type) ? `${f.name}: use a JPG, PNG or WebP photo` : f.size > PHOTO_RULES.maxBytes ? `${f.name} is ${(f.size / 1048576).toFixed(1)} MB. Each photo must be 1 MB or less.` : null);
 
 /** Image, video and size chart uploads with progress, retry and image reordering. */
@@ -45,7 +48,7 @@ export function useMediaUploads(initial: Media) {
       if (kind === 'image') { previews.current[key] = URL.createObjectURL(file); setImageKeys((k) => [...k, key]); }
       if (kind === 'color-image' && color) { previews.current[key] = URL.createObjectURL(file); setColorKeys((m) => ({ ...m, [color]: [...(m[color] ?? []), key] })); }
       if (kind === 'video') setVideoKey(key);
-      if (kind === 'size-chart') setSizeChartKey(key);
+      if (kind === 'size-chart') { if (file.type.startsWith('image/')) previews.current[key] = URL.createObjectURL(file); setSizeChartKey(key); }
       patch(id, { status: 'done', progress: 100, key });
     } catch (e) {
       patch(id, { status: 'error', error: (e as Error).message });
@@ -71,6 +74,7 @@ export function useMediaUploads(initial: Media) {
   };
   const add = (list: FileList | File[], kind: 'image' | 'video' | 'size-chart') => {
     if (kind === 'image') return addPhotos(list, imageKeys.length + entries.filter((e) => e.status === 'uploading' && files.current[e.id]?.kind === 'image').length, 'image');
+    if (kind === 'size-chart') { const file = Array.from(list)[0]; if (!file) return; const bad = chartProblem(file); return bad ? fail(file.name, bad) : start(file, kind); }
     for (const file of Array.from(list)) start(file, kind);
   };
   const addColor = (list: FileList | File[], color: string) =>

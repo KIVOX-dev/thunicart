@@ -33,9 +33,15 @@ export default async function ProductPage({ params }: Props) {
     offers: { '@type': 'Offer', priceCurrency: 'INR', price: (p.fromPrice / 100).toFixed(2), availability: p.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock', url: `${SITE_URL}/p/${p.slug}` },
   };
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 pb-32 md:px-6 md:py-10 md:pb-10">
+    <div className="mx-auto max-w-7xl px-4 pt-3 pb-32 md:px-6 md:py-10 md:pb-10">
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(ld) }} />
-      <nav aria-label="Breadcrumb" className="mb-4 text-xs font-medium text-muted"><ol className="flex gap-1"><li><Link href="/" className="hover:underline">Home</Link></li><li aria-hidden>/</li><li><Link href={`/c/${p.categorySlug}`} className="hover:underline">{p.category}</Link></li><li aria-hidden>/</li><li><Link href={`/c/${p.subSlug}`} className="hover:underline">{p.typeName}</Link></li><li aria-hidden>/</li><li aria-current="page" className="text-navy">{p.name}</li></ol></nav>
+      {/* Desktop only (phones need the room for the photo). Empty steps are left out, so there is never "Bras / / name". */}
+      <nav aria-label="Breadcrumb" className="mb-4 hidden text-xs font-medium text-muted md:block"><ol className="flex flex-wrap gap-1">
+        {[{ href: '/', label: 'Home' }, { href: `/c/${p.categorySlug}`, label: p.category }, { href: `/c/${p.subSlug}`, label: p.typeName }].filter((c) => c.label?.trim()).map((c) => (
+          <li key={c.href + c.label} className="flex gap-1"><Link href={c.href} className="hover:underline">{c.label}</Link><span aria-hidden>/</span></li>
+        ))}
+        <li aria-current="page" className="text-navy">{p.name}</li>
+      </ol></nav>
       <div className="grid gap-8 md:grid-cols-[1.2fr_1fr] md:gap-12">
         <ProductView p={p} />
       </div>

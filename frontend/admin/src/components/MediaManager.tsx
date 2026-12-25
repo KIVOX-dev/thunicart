@@ -1,7 +1,7 @@
 import { useRef } from 'react';
 import { ArrowDown, ArrowUp, Trash2 } from 'lucide-react';
 import { Button } from '@thunikart/ui';
-import { PHOTO_RULES, type useMediaUploads } from '../features/catalog/use-uploads';
+import { PHOTO_RULES, SIZE_CHART_RULES, type useMediaUploads } from '../features/catalog/use-uploads';
 import { KeyImage } from './KeyImage';
 
 type Media = ReturnType<typeof useMediaUploads>;
@@ -39,9 +39,15 @@ export function MediaManager({ media, colors = [] }: { media: Media; colors?: st
         <div><h3 className="text-xs">Video</h3><p className="text-sm text-muted">{media.videoKey ? fileName(media.videoKey) : 'No video'}</p></div>
         <span className="flex gap-2">{media.videoKey && <Button onClick={media.clearVideo}>Remove</Button>}{pick('video', 'video/*')}</span>
       </section>
-      <section aria-label="Size chart" className="flex flex-wrap items-center justify-between gap-2">
-        <div><h3 className="text-xs">Size chart</h3><p className="text-sm text-muted">{media.sizeChartKey ? fileName(media.sizeChartKey) : 'No size chart'}</p></div>
-        <span className="flex gap-2">{media.sizeChartKey && <Button onClick={media.clearSizeChart}>Remove</Button>}{pick('size-chart', 'image/jpeg,image/png,image/webp,application/pdf')}</span>
+      <section aria-label="Size chart" className="rounded-lg border-2 border-navy-100 p-3">
+        <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+          <h3 className="text-sm font-semibold normal-case tracking-normal">Size chart <span className="text-xs font-normal text-muted">(one for this product, every colour)</span></h3>
+          <span className="flex gap-2">{media.sizeChartKey && <Button onClick={media.clearSizeChart}>Remove</Button>}{pick('size-chart', SIZE_CHART_RULES.types.join(','))}</span>
+        </div>
+        <p className="mb-2 text-xs text-muted" data-testid="size-chart-rules">One image or PDF · JPG, PNG, WebP or PDF · max 1 MB · {SIZE_CHART_RULES.sizing}. Shown when a shopper taps &quot;Size chart&quot; on the product page.</p>
+        {!media.sizeChartKey ? <p className="rounded border border-dashed border-line p-4 text-center text-sm text-muted">No size chart yet.</p>
+          : /\.pdf$/i.test(media.sizeChartKey) ? <p className="text-sm">PDF: {fileName(media.sizeChartKey)}</p>
+          : <div className="max-w-md overflow-hidden rounded border-2 border-navy-100 bg-white"><KeyImage k={media.sizeChartKey} local={media.previewOf(media.sizeChartKey)} alt={`Size chart: ${fileName(media.sizeChartKey)}`} className="!h-auto !object-contain" /></div>}
       </section>
       {media.entries.length > 0 && (
         <ul aria-label="Uploads" className="flex flex-col gap-2">

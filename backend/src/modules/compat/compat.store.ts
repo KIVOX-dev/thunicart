@@ -66,7 +66,7 @@ export function registerStoreCompat(app: FastifyInstance) {
     return {
       id: p.id, slug: p.slug, code: p.variants?.[0]?.itemCode ?? '', name: niceName(p.name, p.brand), category: NICE[slugify(p.category ?? '')] ?? title(p.category ?? ''), categorySlug: slugify(p.category ?? 'all'), subSlug: '', brand: p.brand ?? '', fabric: p.fabric ?? '', occasion: p.occasion ?? '',
       description: p.description ?? '', details: [p.brand && `Brand: ${p.brand}`, p.fabric && `Fabric: ${p.fabric}`, p.variants?.[0]?.itemCode && `Item code: ${p.variants[0].itemCode}`].filter(Boolean),
-      images: pics(req, p), colorImages: colorPics(req, p), videoUrl: null, sizeChart: [], variants,
+      images: pics(req, p), colorImages: colorPics(req, p), videoUrl: null, sizeChart: [], sizeChartImage: p.sizeChart ? img(req, p.sizeChart) : null, variants,
       colors: ((p.colors ?? []).length ? p.colors : ['Standard']).map((c: any) => (typeof c === 'string' ? { name: c, hex: hexOf(c) } : c)), isNew: false, trending: false, popularity: 0, createdAt: p.createdAt ?? '',
       discountPct: Math.round(p.discountPercent ?? 0), lowStock: variants.some((v: any) => v.stock > 0 && v.stock <= 3), inStock, fromPrice: p.priceFrom ?? 0, fromMrp: p.mrpFrom ?? p.priceFrom ?? 0,
     };
@@ -209,11 +209,12 @@ export function registerStoreCompat(app: FastifyInstance) {
   });
   app.get('/media/*', async (req, reply) => {
     const key = decodeURIComponent((req.params as any)['*'] ?? '');
-    if (!/^images\/[\w./-]+\.(jpe?g|png|webp)$/i.test(key) || key.includes('..')) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Not found', fields: [], requestId: req.id });
+    // Product photos (images/) and size charts (size-charts/, an image or a PDF). Nothing else in the bucket is served.
+    if (!(/^images\/[\w./-]+\.(jpe?g|png|webp)$/i.test(key) || /^size-charts\/[\w./-]+\.(jpe?g|png|webp|pdf)$/i.test(key)) || key.includes('..')) return reply.status(404).send({ code: 'NOT_FOUND', message: 'Not found', fields: [], requestId: req.id });
     try {
       let buf = cache.get(key);
       if (!buf) { buf = await storage().getObject('media', key); if (cache.size < 300) cache.set(key, buf); }
-      return reply.header('content-type', /\.png$/i.test(key) ? 'image/png' : /\.webp$/i.test(key) ? 'image/webp' : 'image/jpeg').header('cache-control', 'public, max-age=86400').header('cross-origin-resource-policy', 'cross-origin').send(buf);
+      return reply.header('content-type', /\.png$/i.test(key) ? 'image/png' : /\.webp$/i.test(key) ? 'image/webp' : /\.pdf$/i.test(key) ? 'application/pdf' : 'image/jpeg').header('cache-control', 'public, max-age=86400').header('cross-origin-resource-policy', 'cross-origin').send(buf);
     } catch { return reply.status(404).send({ code: 'NOT_FOUND', message: 'Not found', fields: [], requestId: req.id }); }
   });
 }

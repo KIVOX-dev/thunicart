@@ -19,7 +19,8 @@ const RULES: Record<string, Rule> = {
   image: { types: IMG, max: 5 * MB, folder: 'images', bucket: 'media', any: ['items.create', 'items.edit', 'cms.create', 'cms.edit'] },
   video: { types: ['video/mp4', 'video/webm'], max: 50 * MB, folder: 'videos', bucket: 'media', any: ['items.create', 'items.edit', 'cms.create', 'cms.edit'] },
   pdf: { types: ['application/pdf'], max: 5 * MB, folder: 'docs', bucket: 'media', any: ['items.create', 'items.edit', 'cms.create', 'cms.edit'] },
-  size_chart: { types: [...IMG, 'application/pdf'], max: 5 * MB, folder: 'size-charts', bucket: 'media', any: ['items.create', 'items.edit'] },
+  // One size chart per product (its parent code), shown behind "Size chart" on the website: 1 MB, like product photos.
+  size_chart: { types: [...IMG, 'application/pdf'], max: 1 * MB, folder: 'size-charts', bucket: 'media', any: ['items.create', 'items.edit'] },
   import: { types: SHEET_TYPES, max: 10 * MB, folder: 'imports', bucket: 'backups', any: ['items.create', 'vendors.create', 'customers.create', 'stock.edit'], exts: ['.xlsx', '.xlsb', '.xls', '.csv'] },
 };
 

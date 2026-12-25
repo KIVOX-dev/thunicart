@@ -101,7 +101,11 @@ export function ProductBuy({ p, color: picked, onColor }: { p: Product; color?: 
       </div>
 
       <Modal open={chart} onClose={() => setChart(false)} title="Size chart">
-        {p.sizeChart.length === 0 ? <p className="text-sm">This item is one size.</p> : (
+        {p.sizeChartImage ? (
+          /\.pdf(\?|$)/i.test(p.sizeChartImage)
+            ? <a href={p.sizeChartImage} target="_blank" rel="noreferrer" className="inline-flex min-h-11 items-center text-sm font-semibold underline">Open the size chart (PDF)</a>
+            : <a href={p.sizeChartImage} target="_blank" rel="noreferrer" aria-label="Open the size chart full size" className="block"><img src={p.sizeChartImage} alt={`Size chart for ${p.name}`} className="max-h-[70vh] w-full rounded-lg bg-white object-contain" data-testid="size-chart-image" /></a>
+        ) : p.sizeChart.length === 0 ? <p className="text-sm">This item is one size.</p> : (
           <table className="w-full text-sm"><caption className="sr-only">Size chart</caption><thead><tr className="border-b-2 border-navy-100 text-left"><th className="py-2">Size</th><th>Chest</th><th>Length</th></tr></thead><tbody>{p.sizeChart.map((r) => <tr key={r.size} className="border-b-2 border-navy-100"><td className="py-2 font-medium">{r.size}</td><td>{r.chest}</td><td>{r.length}</td></tr>)}</tbody></table>
         )}
       </Modal>

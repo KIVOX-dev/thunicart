@@ -18,6 +18,7 @@ const PHOTO_SLIDES: Slide[] = [
 ];
 
 /**
+ * Phones: edge to edge with no margin, and the play/pause and dots sit on the picture (hidden when there is only one banner), so no row of empty space.
  * Full width hero, edge to edge like a fashion store: a big picture (tall on phones, wide on desktop) with the headline over it,
  * arrows on both sides, dots, and a Shop Now link. It does not auto advance when reduced motion is on.
  */
@@ -34,10 +35,10 @@ export function HeroSlider({ banners }: { banners: Banner[] }) {
   const ink = b.dark ? 'text-white' : 'text-navy';
   const arrow = 'tk-press absolute top-1/2 z-10 hidden h-12 w-12 -translate-y-1/2 items-center justify-center rounded-full bg-white/90 text-navy shadow-soft hover:bg-white md:flex';
   return (
-    <section aria-roledescription="carousel" aria-label="Featured" className="relative mx-3 mt-3 overflow-hidden rounded-3xl md:mx-auto md:max-w-7xl">
+    <section aria-roledescription="carousel" aria-label="Featured" className="relative overflow-hidden md:mx-auto md:mt-3 md:max-w-7xl md:rounded-3xl">
       <Link href={b.href} className={`relative block ${b.bg} ${ink}`} aria-label={`${b.title}. ${b.subtitle}`}>
         {b.art ? (
-          <img src={b.art} alt={b.alt ?? b.title} width={2000} height={700} fetchPriority="high" className="aspect-[20/7] w-full object-cover" />
+          <img src={b.art} alt={b.alt ?? b.title} width={2000} height={700} fetchPriority="high" className="aspect-[5/2] w-full object-cover md:aspect-[20/7]" />
         ) : b.mobileImage ? (
           <picture>
             <source media="(min-width: 768px)" srcSet={b.desktopImage} />
@@ -62,10 +63,10 @@ export function HeroSlider({ banners }: { banners: Banner[] }) {
           <button type="button" onClick={() => go(1)} aria-label="Next slide" className={`${arrow} right-4`}><Icon name="chevron" size={22} /></button>
         </>
       )}
-      <div className="flex items-center justify-center gap-2 py-1 md:absolute md:bottom-6 md:right-6 md:justify-end md:py-0">
+      {slides.length > 1 && <div className="absolute bottom-1 right-1 flex items-center gap-1 md:bottom-6 md:right-6 md:gap-2">
         <button type="button" onClick={() => setPaused((p) => !p)} aria-label={paused ? 'Play slideshow' : 'Pause slideshow'} className="tk-press flex h-11 w-11 items-center justify-center rounded-full bg-white text-navy shadow-soft"><Icon name={paused ? 'play' : 'pause'} size={14} /></button>
         <ul className="flex gap-1" aria-label="Slides">{slides.map((x, n) => <li key={x.id}><button type="button" onClick={() => setI(n)} aria-label={`Slide ${n + 1}`} aria-current={n === i} className="flex h-11 w-6 items-center justify-center"><span className={`h-2.5 rounded-full transition-all ${n === i ? (b.dark || b.mobileImage ? 'w-6 bg-orange' : 'w-6 bg-navy') : (b.dark || b.mobileImage ? 'w-2.5 bg-white/80' : 'w-2.5 bg-navy/40')}`} /></button></li>)}</ul>
-      </div>
+      </div>}
     </section>
   );
 }
